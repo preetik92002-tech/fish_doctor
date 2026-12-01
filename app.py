@@ -9,7 +9,7 @@ import cv2
 import streamlit as st
 
 from fish_doctor import FishDoctor
-from fish_doctor.detector import MotionDetector, YoloDetector
+from fish_doctor.detector import WorldDetector, YoloDetector
 from fish_doctor.disease import DiseaseModel
 from fish_doctor.species import SpeciesClassifier
 
@@ -22,11 +22,11 @@ with st.sidebar:
     fish_w = st.text_input("Fish detector weights", os.getenv("FISH_MODEL", ""))
     species_w = st.text_input("Species model weights", os.getenv("FISH_SPECIES_MODEL", ""))
     disease_w = st.text_input("Disease model weights", os.getenv("FISH_DISEASE_MODEL", ""))
-    st.caption("Empty = built-in motion detector and colour checks.")
+    st.caption("Empty = free YOLO-World detector and colour checks.")
 
 
 def make_doctor() -> FishDoctor:
-    detector = YoloDetector(fish_w) if fish_w else MotionDetector()
+    detector = YoloDetector(fish_w) if fish_w else WorldDetector()  # free zero-shot default
     return FishDoctor(detector, SpeciesClassifier(species_w or None), DiseaseModel(disease_w or None))
 
 

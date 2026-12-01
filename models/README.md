@@ -2,6 +2,18 @@
 
 Place trained YOLO weights (`.pt`) here. Nothing is committed by default.
 
+## Free models (no training)
+
+| File | Detector flag | Result on our aquarium video |
+|---|---|---|
+| `yolov8s-worldv2.pt` (YOLO-World v2, zero-shot) | `--detector world` (default) | Works. Finds most fish, conf 0.1 to 0.6. |
+| `fish_yolo11n.onnx` (akridge, grayscale ocean fish) | `--detector onnx` | Fails. Max score 0.05, trained on dark ocean video. |
+| `yolov8n-oiv7.pt` (Open Images, class Fish) | not wired | Fails. Saw only plants. |
+| none | `--detector motion` | Fails. Moving plants become "fish". |
+
+YOLO-World also downloads a CLIP text model (~340 MB) on first run.
+Prompts live in `WorldDetector.PROMPTS` in `fish_doctor/detector.py`.
+
 | Model | Type | Env variable | Used for |
 |---|---|---|---|
 | Fish detector | YOLO detect, class `fish` | `FISH_MODEL` | Finding and tracking fish |

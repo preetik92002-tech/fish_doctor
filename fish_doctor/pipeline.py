@@ -121,12 +121,11 @@ class FishDoctor:
             points: list[tuple[int, int]] = []
             if not st.checked:  # checked fish are not analysed again
                 st.frames += 1
-                if st.frames % 10 == 1:
-                    name = self.species.predict(crop)
-                    hint = getattr(self.detector, "labels", {}).get(tid)
-                    if name == "Unknown fish" and hint and hint != "fish":
-                        name = hint.title()  # species guess from the YOLO-World prompt
-                    st.species_votes[name] += 1
+                hint = getattr(self.detector, "labels", {}).get(tid)
+                if hint and hint != "fish":  # species guess from the YOLO-World prompt, every frame
+                    st.species_votes[hint.title()] += 1
+                elif st.frames % 10 == 1 and self.species.model is not None:
+                    st.species_votes[self.species.predict(crop)] += 1
                 flags, points = health.analyze(crop)
                 for k, v in flags.items():
                     st.flag_counts[k] += int(v)
