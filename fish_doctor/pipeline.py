@@ -34,6 +34,7 @@ class FishState:
     disease_counts: Counter = field(default_factory=Counter)
     clip_counts: Counter = field(default_factory=Counter)  # CLIP screen hits per disease
     clip_runs: int = 0
+    disease_runs: int = 0
     frames: int = 0
     checked: bool = False
     issues: list[str] = field(default_factory=list)
@@ -94,7 +95,7 @@ class FishDoctor:
             if n / max(st.frames, 1) > 0.4:
                 issues.append(health.CHECKS[key])
         for name, n in st.disease_counts.items():
-            if n >= 3:
+            if n >= 2:  # seen in 2 of up to 6 screens
                 issues.append(f"Model detected: {name}")
         # CLIP screen: the disease must win in at least 40% of screens (min 2) to count.
         for key, n in st.clip_counts.items():
@@ -169,6 +170,7 @@ class FishDoctor:
             self.water = check_water(frame)
         out = frame.copy()
         h_img = frame.shape[0]
+        pending: list[tuple[FishState, np.ndarray]] = []  # crops waiting for the disease model
 
         for tid, box in self.detector.detect(frame):
             x1, y1, x2, y2 = [max(int(v), 0) for v in box]
@@ -210,10 +212,11 @@ class FishDoctor:
                     hit = self.clip_screen.screen(crop)
                     if hit:
                         st.clip_counts[hit[0]] += 1
-                if st.frames % 5 == 0:
-                    for name, _, b in self.disease.detect(crop):
-                        st.disease_counts[name] += 1
-                        points.append(((b[0] + b[2]) // 2, (b[1] + b[3]) // 2))
+                # Disease model: every 5th frame, at most 6 times per fish (it is the slowest step).
+                # Crops are collected and screened together after the loop (one batched call).
+                if st.frames % 5 == 0 and st.disease_runs < 6 and self.disease.model is not None:
+                    st.disease_runs += 1
+                    pending.append((st, crop))
                 if (st.sides["L"] >= self.side_frames and st.sides["R"] >= self.side_frames
                         and st.frames >= self.min_frames):
                     st.checked = True
@@ -233,6 +236,14 @@ class FishDoctor:
                     color = annotate.ORANGE
                     lines.append("Seen: " + live[0])
             annotate.draw_fish(out, (x1, y1, x2, y2), color, lines, st.checked, points, predicted)
+
+        # One batched disease-model call for every fish due a screen in this frame.
+        if pending:
+            for (st, _), found in zip(pending, self.disease.detect_batch([c for _, c in pending])):
+                for name, _, _ in found:
+                    st.disease_counts[name] += 1
+                if st.checked:  # verdict was given this frame: include the new findings
+                    st.issues = self._verdict(st)
 
         n_checked = sum(s.checked for s in self.fish.values())
         n_sick = sum(bool(s.issues) for s in self.fish.values())
