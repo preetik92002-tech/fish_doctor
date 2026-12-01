@@ -582,6 +582,56 @@ A model trained on labelled disease photos is still the real fix.
 
 ---
 
+## 13b-4. Chapter 13: Our own trained models
+
+Zero-shot models hit their limit: slow (0.7–1.3 frames/s), low scores, broken
+tracks. So we trained our own on a free Colab T4 GPU with
+`training/fish_doctor_training.ipynb`.
+
+| Model | Data | Score | Verdict |
+|---|---|---|---|
+| `fish_detector.pt` (YOLOv8n) | Our video frames, pseudo-labelled by YOLO-World x | mAP50 **0.845**, precision 0.88, recall 0.79 | ✅ Good, now the default |
+| `fish_disease.pt` (YOLOv8n) | Freshwater fish disease dataset, 7 classes | mAP50 **0.589**, recall 0.52 | 🟡 Usable, misses about half |
+| `fish_species.pt` (YOLOv8n-cls) | 2 species (Angelfish, Neon tetra) | top-1 **0.50** | ❌ Same as a coin flip, not used |
+
+Disease classes are short codes in that dataset. `disease.py` turns them into names,
+and each links to a care guide:
+
+| Code | Name | Guide |
+|---|---|---|
+| BDA | Bacterial disease (Aeromoniasis) | Ulcers |
+| BGD | Bacterial gill disease | Fast gills |
+| BRD | Bacterial red disease | Ulcers |
+| FDS | Fungal disease (Saprolegniasis) | Fungus |
+| HF | Healthy fish | (not a problem) |
+| PD | Parasitic disease | Parasites |
+| WTD | White tail disease | Fin / tail rot |
+
+![Trained detector](docs/images/09_trained_model.jpg)
+
+*The trained detector now finds the big angelfish and discus that YOLO-World missed.*
+
+**Speed problem and fix.** The first run was even slower (0.7 frames/s). Profiling showed why:
+
+| Step | Time |
+|---|---|
+| Fish detector | ~100 ms per frame (9.8 fps) ✅ |
+| Disease model on each crop | **182 ms per fish** ❌ (22 fish per frame) |
+| Colour checks | 2 ms per fish ✅ |
+
+**Fix:** run the disease model at 320 px instead of 640, and at most 6 times per fish.
+**Result: 0.7 → 3.8 frames/s** on the same 300 frames, including video writing.
+
+**Fewer false alarms.** On a healthy tank, the "spinning" and "erratic" rules fired.
+They now need 3 full circles (was 2) and stronger speed spikes. Result: 3 → 1
+"needs attention" on the healthy tank. The one left is a colour-rule false alarm.
+
+**Still open:**
+- One fish still gets several ids (62 ids for ~20 fish), so many never finish the both-sides check.
+- Species needs a real dataset with many species and photos.
+
+---
+
 ## 13c. Deploy it (free) on Hugging Face Spaces
 
 The repo is ready for a **Docker Space**: the YAML block at the top of this README
