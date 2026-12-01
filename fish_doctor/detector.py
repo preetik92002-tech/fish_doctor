@@ -154,23 +154,31 @@ class WorldDetector:
 class YoloDetector:
     """Fish detector trained with training/fish_doctor_training.ipynb (fast on CPU)."""
 
-    def warmup(self) -> None:
-        """Run once on a blank frame so the first real frame is not slow."""
-        self.model.predict(np.zeros((360, 640, 3), np.uint8), imgsz=640, verbose=False)
-
-    def reset(self) -> None:
-        """Forget tracks so a new video starts with fresh ids."""
-        self.model.predictor = None
-
-    def __init__(self, weights: str, conf: float = 0.35):
+    def __init__(self, weights: str, conf: float = 0.35, imgsz: int = 640):
         from ultralytics import YOLO  # imported lazily: heavy
 
         self.model = YOLO(weights)
         self.conf = conf
+        self.imgsz = imgsz
+        self.tracker_cfg = os.path.join(os.path.dirname(__file__), "fish_tracker.yaml")
+
+    def warmup(self) -> None:
+        """Build the predictor and tracker once (~2 s) so the first real video starts fast."""
+        self.detect(np.zeros((360, 640, 3), np.uint8))
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget tracks so a new video starts with fresh ids, but keep the loaded predictor."""
+        trackers = getattr(getattr(self.model, "predictor", None), "trackers", None)
+        if trackers:
+            for t in trackers:
+                t.reset()
+        else:
+            self.model.predictor = None
 
     def detect(self, frame: np.ndarray):
-        res = self.model.track(frame, persist=True, conf=self.conf, imgsz=640, verbose=False,
-                               tracker=os.path.join(os.path.dirname(__file__), "fish_tracker.yaml"))[0]
+        res = self.model.track(frame, persist=True, conf=self.conf, imgsz=self.imgsz, verbose=False,
+                               tracker=self.tracker_cfg)[0]
         out = []
         if res.boxes is None or res.boxes.id is None:
             return out
