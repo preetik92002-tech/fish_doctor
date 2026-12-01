@@ -4,6 +4,7 @@
 |---|---|
 | `detector.py` | Finds and tracks fish. `MotionDetector` needs no weights. `YoloDetector` needs fish weights. |
 | `species.py` | Names the species (YOLO classification weights). |
+| `species_db.py` | 36-species knowledge base: prompts, natural patterns, normal habits, ideal temp/pH, common diseases. |
 | `health.py` | Colour checks: white spots, red patches, fungus patch, dark patches, pale colour. |
 | `disease.py` | Optional trained disease detector (12 diseases). |
 | `motion.py` | Kalman filter that predicts the next position, plus behaviour flags. |

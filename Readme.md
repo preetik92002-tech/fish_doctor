@@ -343,6 +343,51 @@ This caused a chain of failures:
 
 ---
 
+## 11b. Chapter 9: Making it work for every species
+
+The stripe false alarm showed a deeper truth: **"healthy" looks different for
+every species.** Black bands are normal on an angelfish, red is normal on a
+goldfish, and a corydoras *should* sit on the bottom.
+
+**Concept: a knowledge base of what is normal.** `fish_doctor/species_db.py`
+holds 36 species (cichlids, livebearers, tetras, barbs, gouramis, bettas,
+catfish, loaches, goldfish, koi, shrimp and more). For each one it stores:
+
+| Field | Example (Corydoras) | Used for |
+|---|---|---|
+| `prompt` | `"corydoras catfish"` | Text YOLO-World searches for |
+| `natural` | `black_patches`, `pale_color` | Colour checks to **ignore** |
+| `normal` | `bottom`, `erratic` | Behaviour flags to **ignore** |
+| `temp_c` | 22–26 | Ideal temperature shown in the report |
+| `ph` | 6.0–7.8 | Ideal pH shown in the report |
+| `watch` | Barbel erosion, Ich | Diseases this species often gets |
+
+```mermaid
+flowchart LR
+    D[YOLO-World with 36 species prompts] --> V[Species votes over frames]
+    V --> K[Look up species_db]
+    K --> F[Drop natural patterns + normal habits]
+    F --> R[Verdict + ideal temp, pH, watch list]
+```
+
+**Concept: species voting.** The detector label can change frame to frame, so
+every label is a vote and the most common one wins.
+
+**Add your own species** in `species_custom.json` with the same fields. No code
+change is needed. An example (Bala shark) is included.
+
+![Species-aware check](docs/images/05_species_aware.jpg)
+
+**Result on our video (300 processed frames):**
+
+- A discus was named correctly and is now **Healthy** (its stripes are ignored).
+- Before this change the same kind of fish was flagged "Dark patches".
+- Some orange fish were wrongly named **Koi**. Zero-shot species naming is a first
+  guess; a trained species classifier will fix this.
+- Fish with no species match fall back to generic rules and can still give false alarms.
+
+---
+
 ## 12. The result
 
 ![Fish Doctor output](docs/images/04_fish_doctor_output.jpg)
@@ -375,7 +420,8 @@ accuracy now depends on better models, mainly a trained disease model.
 | 6 | Same fish checked twice | Re-identification | Colour histogram match ✅ |
 | 7 | Stripes flagged as disease | Hand-made rules vs learned features | Needs trained disease model ⏳ |
 | 8 | Green plants = "algae" | Whole-frame colour average | Check open water only ⏳ |
-| 9 | Species "Unknown fish" | No species model | Use YOLO-World species prompts ✅ (needs retest) |
+| 9 | Species "Unknown fish" | No species model | 36 species prompts + voting ✅ (some wrong names, e.g. Koi) |
+| 11 | Same rules for every species | Domain knowledge | Species knowledge base `species_db.py` ✅ |
 | 10 | Crashes from low RAM | Memory limits | Resize, 32-bit, retry reads, `--step` ✅ |
 
 ---
@@ -421,6 +467,8 @@ The first run downloads a CLIP text model (~340 MB) for YOLO-World.
 | `app.py` | Streamlit web app |
 | `fish_doctor/detector.py` | Motion, ONNX, YOLO-World and YOLO detectors + centroid tracker |
 | `fish_doctor/species.py` | Species classifier |
+| `fish_doctor/species_db.py` | 36-species knowledge base: what is normal, ideal water, common diseases |
+| `species_custom.json` | Add your own species without editing code |
 | `fish_doctor/health.py` | HSV colour checks |
 | `fish_doctor/disease.py` | Optional trained disease detector |
 | `fish_doctor/motion.py` | Kalman filter prediction + behaviour flags |

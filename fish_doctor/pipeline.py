@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from . import annotate, health
+from . import annotate, health, species_db
 from .disease import DiseaseModel
 from .motion import BEHAVIOUR, MotionPredictor
 from .species import SpeciesClassifier
@@ -79,13 +79,18 @@ class FishDoctor:
     def _verdict(self, st: FishState) -> list[str]:
         """Turn the accumulated counts into a list of issues (empty = healthy)."""
         issues = []
+        known = species_db.info(st.species)  # what is normal for this species
         for key, n in st.flag_counts.items():
+            if key in known["natural"]:
+                continue  # natural pattern (e.g. angelfish stripes), not disease
             if n / max(st.frames, 1) > 0.4:
                 issues.append(health.CHECKS[key])
         for name, n in st.disease_counts.items():
             if n >= 3:
                 issues.append(f"Model detected: {name}")
         for key, n in st.behaviour_counts.items():
+            if key in known["normal"]:
+                continue  # normal habit (e.g. corydoras live at the bottom)
             if n / max(st.frames, 1) > 0.5:
                 issues.append(BEHAVIOUR[key])
         return issues
@@ -121,9 +126,9 @@ class FishDoctor:
             points: list[tuple[int, int]] = []
             if not st.checked:  # checked fish are not analysed again
                 st.frames += 1
-                hint = getattr(self.detector, "labels", {}).get(tid)
-                if hint and hint != "fish":  # species guess from the YOLO-World prompt, every frame
-                    st.species_votes[hint.title()] += 1
+                hint = species_db.name_from_label(getattr(self.detector, "labels", {}).get(tid))
+                if hint:  # species guess from the YOLO-World prompt, every frame
+                    st.species_votes[hint] += 1
                 elif st.frames % 10 == 1 and self.species.model is not None:
                     st.species_votes[self.species.predict(crop)] += 1
                 flags, points = health.analyze(crop)
@@ -162,7 +167,11 @@ class FishDoctor:
         return [
             {"id": s.uid, "species": s.species, "checked": s.checked,
              "status": ("Needs attention" if s.issues else "Healthy") if s.checked else "Checking",
-             "issues": "; ".join(s.issues)}
+             "issues": "; ".join(s.issues),
+             # Species care info so the owner can compare with their water test.
+             "ideal_temp_c": "{}-{}".format(*species_db.info(s.species)["temp_c"]),
+             "ideal_ph": "{}-{}".format(*species_db.info(s.species)["ph"]),
+             "watch_for": ", ".join(species_db.info(s.species)["watch"])}
             for s in self.fish.values()
             if s.checked or s.frames >= 10  # hide short-lived noise tracks (e.g. moving plants)
         ]

@@ -1,0 +1,10 @@
+{
+  "Bala shark": {
+    "prompt": "bala shark fish",
+    "natural": ["black_patches", "pale_color"],
+    "normal": ["erratic"],
+    "temp_c": [22, 28],
+    "ph": [6.5, 7.5],
+    "watch": ["Ich", "Dropsy"]
+  }
+}

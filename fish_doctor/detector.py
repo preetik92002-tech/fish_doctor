@@ -105,8 +105,6 @@ class WorldDetector:
     Weights download automatically on first run (~25 MB + ~340 MB CLIP text model).
     """
 
-    PROMPTS = ["angelfish", "discus", "cichlid", "tetra", "guppy", "goldfish", "fish"]
-
     def __init__(self, weights: str | None = None, prompts=None, conf: float = 0.12):
         import os
 
@@ -115,7 +113,10 @@ class WorldDetector:
         from ultralytics import YOLOWorld  # imported lazily: heavy
 
         self.model = YOLOWorld(weights)
-        self.model.set_classes(prompts or self.PROMPTS)
+        from .species_db import prompts as species_prompts
+
+        # One prompt per known species (see species_db.py) plus a generic "fish".
+        self.model.set_classes(prompts or species_prompts())
         self.conf = conf
         self.labels: dict[int, str] = {}  # track id -> latest class name
 
