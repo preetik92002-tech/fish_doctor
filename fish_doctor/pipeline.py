@@ -47,7 +47,8 @@ def _signature(crop: np.ndarray) -> np.ndarray:
 class FishDoctor:
     def __init__(self, detector, species: SpeciesClassifier | None = None,
                  disease: DiseaseModel | None = None, side_frames: int = 10,
-                 min_frames: int = 30, match_threshold: float = 0.9):
+                 min_frames: int = 30, match_threshold: float = 0.9, max_width: int = 960):
+        self.max_width = max_width
         self.detector = detector
         self.species = species or SpeciesClassifier()
         self.disease = disease or DiseaseModel()
@@ -92,6 +93,9 @@ class FishDoctor:
     def process(self, frame: np.ndarray):
         """Analyse one BGR frame. Returns (annotated_frame, summary_dict)."""
         self.frame_no += 1
+        if frame.shape[1] > self.max_width:  # shrink big frames: faster, uses less memory
+            scale = self.max_width / frame.shape[1]
+            frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         if self.frame_no % 30 == 1:
             self.water = check_water(frame)
         out = frame.copy()
@@ -118,7 +122,11 @@ class FishDoctor:
             if not st.checked:  # checked fish are not analysed again
                 st.frames += 1
                 if st.frames % 10 == 1:
-                    st.species_votes[self.species.predict(crop)] += 1
+                    name = self.species.predict(crop)
+                    hint = getattr(self.detector, "labels", {}).get(tid)
+                    if name == "Unknown fish" and hint and hint != "fish":
+                        name = hint.title()  # species guess from the YOLO-World prompt
+                    st.species_votes[name] += 1
                 flags, points = health.analyze(crop)
                 for k, v in flags.items():
                     st.flag_counts[k] += int(v)
@@ -157,4 +165,5 @@ class FishDoctor:
              "status": ("Needs attention" if s.issues else "Healthy") if s.checked else "Checking",
              "issues": "; ".join(s.issues)}
             for s in self.fish.values()
+            if s.checked or s.frames >= 10  # hide short-lived noise tracks (e.g. moving plants)
         ]

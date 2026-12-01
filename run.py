@@ -12,15 +12,25 @@ import os
 import cv2
 
 from fish_doctor import FishDoctor
-from fish_doctor.detector import MotionDetector, YoloDetector
+from fish_doctor.detector import MotionDetector, OnnxFishDetector, WorldDetector, YoloDetector
 from fish_doctor.disease import DiseaseModel
 from fish_doctor.species import SpeciesClassifier
+
+# Free pretrained fish detector, used automatically when present.
+DEFAULT_ONNX = os.path.join(os.path.dirname(__file__), "models", "fish_yolo11n.onnx")
 
 
 def build(args) -> FishDoctor:
     """Create the pipeline from CLI args or environment variables."""
-    fish_w = args.weights or os.getenv("FISH_MODEL")
-    detector = YoloDetector(fish_w) if fish_w else MotionDetector()
+    fish_w = args.weights or os.getenv("FISH_MODEL") or (DEFAULT_ONNX if os.path.exists(DEFAULT_ONNX) else None)
+    if args.detector == "world":
+        detector = WorldDetector()  # free zero-shot model, default
+    elif args.detector == "motion" or not fish_w:
+        detector = MotionDetector()
+    elif fish_w.endswith(".onnx"):
+        detector = OnnxFishDetector(fish_w)  # light: OpenCV only
+    else:
+        detector = YoloDetector(fish_w)  # needs ultralytics + PyTorch
     species = SpeciesClassifier(args.species_weights or os.getenv("FISH_SPECIES_MODEL"))
     disease = DiseaseModel(args.disease_weights or os.getenv("FISH_DISEASE_MODEL"))
     return FishDoctor(detector, species, disease)
@@ -34,6 +44,10 @@ def main():
     p.add_argument("--weights", help="YOLO fish detector weights")
     p.add_argument("--species-weights", help="YOLO classification weights for species")
     p.add_argument("--disease-weights", help="YOLO detection weights for diseases")
+    p.add_argument("--detector", choices=["world", "onnx", "motion"], default="world",
+                   help="world = free YOLO-World (best, default); onnx = light grayscale model; motion = no model")
+    p.add_argument("--step", type=int, default=1, help="process every Nth frame (2 = half the frames)")
+    p.add_argument("--max-frames", type=int, default=0, help="stop after this many processed frames (0 = all)")
     args = p.parse_args()
     if args.video is None and args.camera is None:
         p.error("give --video or --camera")
@@ -42,9 +56,21 @@ def main():
     doctor = build(args)
     writer = None
     live = args.video is None
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if not live else 0
+    fails = 0
     while True:
+        for _ in range(args.step - 1):  # skip frames to save time and memory
+            cap.grab()
         ok, frame = cap.read()
         if not ok:
+            # A single bad decode (e.g. low memory) should not end the whole video.
+            fails += 1
+            pos = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+            if live or fails > 20 or (total and pos >= total - 1):
+                break
+            continue
+        fails = 0
+        if args.max_frames and doctor.frame_no >= args.max_frames:
             break
         out, _ = doctor.process(frame)
         if live:
@@ -56,7 +82,7 @@ def main():
                 os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
                 h, w = out.shape[:2]
                 writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*"mp4v"),
-                                         cap.get(cv2.CAP_PROP_FPS) or 25, (w, h))
+                                         (cap.get(cv2.CAP_PROP_FPS) or 25) / args.step, (w, h))
             writer.write(out)
     cap.release()
     if writer:
