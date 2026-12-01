@@ -39,7 +39,7 @@ CLASS_NAMES = {
 
 
 class DiseaseModel:
-    def __init__(self, weights: str | None = None, conf: float = 0.4, imgsz: int = 320):
+    def __init__(self, weights: str | None = None, conf: float = 0.4, imgsz: int = 256):
         self.model = None
         self.conf = conf
         self.imgsz = imgsz
