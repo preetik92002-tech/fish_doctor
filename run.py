@@ -20,6 +20,7 @@ from fish_doctor.species import SpeciesClassifier
 DEFAULT_ONNX = os.path.join(os.path.dirname(__file__), "models", "fish_yolo11n.onnx")
 # Fish detector trained with training/fish_doctor_training.ipynb, used automatically when present.
 TRAINED_PT = os.path.join(os.path.dirname(__file__), "models", "fish_detector.pt")
+TRAINED_DISEASE = os.path.join(os.path.dirname(__file__), "models", "fish_disease.pt")
 
 
 def build(args) -> FishDoctor:
@@ -31,8 +32,10 @@ def build(args) -> FishDoctor:
         if not trained:
             raise SystemExit("No trained model: pass --weights or put models/fish_detector.pt in place.")
         detector = YoloDetector(trained)  # fast, trained on your own fish
+        disease_w = args.disease_weights or os.getenv("FISH_DISEASE_MODEL") or (
+            TRAINED_DISEASE if os.path.exists(TRAINED_DISEASE) else None)  # auto-use when present
         return FishDoctor(detector, SpeciesClassifier(args.species_weights or os.getenv("FISH_SPECIES_MODEL")),
-                          DiseaseModel(args.disease_weights or os.getenv("FISH_DISEASE_MODEL")))
+                          DiseaseModel(disease_w))
     fish_w = args.weights or (DEFAULT_ONNX if os.path.exists(DEFAULT_ONNX) else None)
     if args.detector == "world":
         detector = WorldDetector()  # free zero-shot model, default
