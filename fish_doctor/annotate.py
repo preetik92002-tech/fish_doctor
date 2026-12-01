@@ -53,7 +53,8 @@ def draw_panel(img, water, n_total, n_checked, n_sick):
     status, reason = water
     color = GREEN if status == "good" else RED
     rows = [f"Water: {reason}", f"Fish seen: {n_total}", f"Checked: {n_checked}", f"Needs attention: {n_sick}"]
-    cv2.rectangle(img, (6, 6), (330, 12 + 22 * len(rows)), (30, 30, 30), -1)
+    width = max(cv2.getTextSize(r, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)[0][0] for r in rows) + 18
+    cv2.rectangle(img, (6, 6), (max(330, width), 12 + 22 * len(rows)), (30, 30, 30), -1)
     for i, r in enumerate(rows):
         cv2.putText(img, r, (12, 26 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
                     color if i == 0 else WHITE, 1, cv2.LINE_AA)
