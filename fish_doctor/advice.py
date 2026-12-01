@@ -288,6 +288,18 @@ CLIP_GUIDE = {"hole_in_head": "hole_in_head", "fungus": "fungus", "cloudy_eye": 
               "popeye": "popeye", "columnaris": "columnaris", "fin_rot": "fin_rot", "ich": "ich",
               "velvet": "velvet", "dropsy": "dropsy", "ulcer": "ulcer", "parasites": "parasites"}
 
+# Trained disease model class (disease.CLASS_NAMES) -> symptom guide key.
+MODEL_GUIDE = {
+    "Bacterial disease (Aeromoniasis)": "ulcer",
+    "Bacterial gill disease": "fast_gills",
+    "Bacterial red disease": "ulcer",
+    "Fungal disease (Saprolegniasis)": "fungus",
+    "Parasitic disease": "parasites",
+    "White tail disease": "fin_rot",
+    "Ich": "ich", "Fin rot": "fin_rot", "Fungus": "fungus", "Columnaris": "columnaris",
+    "Popeye": "popeye", "Ulcer": "ulcer", "Hole in the head": "hole_in_head", "Dropsy": "dropsy",
+}
+
 # Colour-check issue text (health.CHECKS) -> symptom guide key.
 HEALTH_GUIDE = {"White spots": "ich", "Large white-grey patch": "columnaris",
                 "Red patches": "ulcer"}
@@ -307,6 +319,9 @@ def guide_for_issue(text: str) -> dict | None:
     for key, label in BEHAVIOUR.items():
         if text == label:
             return BEHAVIOUR_GUIDE.get(key)
+    for name, key in MODEL_GUIDE.items():  # trained disease model findings
+        if text == f"Model detected: {name}":
+            return SYMPTOMS[key]
     for prefix, key in HEALTH_GUIDE.items():  # colour-check findings
         if text.startswith(prefix):
             return SYMPTOMS[key]
