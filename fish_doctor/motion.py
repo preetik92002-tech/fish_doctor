@@ -96,12 +96,13 @@ class MotionPredictor:
             flags["lethargic"] = True
 
         # Erratic: big speed spikes and many sharp turns.
-        if speed.max() > 6 * mean_v and (turns > 1.5).mean() > 0.2:
+        if speed.max() > 8 * mean_v and (turns > 1.5).mean() > 0.3:  # stricter: healthy fish dart too
             flags["erratic"] = True
 
         # Whirling: keeps turning the same way, at least 2 full circles in the window.
         moving = speed[1:] > 1.0
-        if moving.sum() > 20 and abs(float(np.diff(ang)[moving].sum())) > 4 * np.pi:
+        # (3 circles, not 2: normal turning around plants reached 2 on a healthy tank)
+        if moving.sum() > 40 and abs(float(np.diff(ang)[moving].sum())) > 6 * np.pi:
             flags["whirling"] = True
 
         # Shimmying: wiggles in place, lots of direction changes but almost no net travel.
