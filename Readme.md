@@ -1,3 +1,14 @@
+---
+title: Fish Doctor
+emoji: 🐟
+colorFrom: blue
+colorTo: green
+sdk: docker
+app_port: 8501
+pinned: false
+short_description: Check your aquarium fish health from a video or photo
+---
+
 # 🐟 Fish Doctor
 
 > An AI that watches an aquarium, names every fish, checks if it is healthy,
@@ -426,6 +437,191 @@ accuracy now depends on better models, mainly a trained disease model.
 
 ---
 
+## 13b. Chapter 10: Making it ready for every fish owner
+
+A tool is only useful if anyone can use it without reading code. The web app
+(`app.py`) was rebuilt for fish owners:
+
+| Feature | Why |
+|---|---|
+| 3 tabs: 🎥 Video, 🖼 Photo, 📷 Camera | Owners have different devices. A phone camera works in the browser. |
+| Photo check (`FishDoctor.check_photo`) | Quick answer from one picture. It is marked as one-side only. |
+| Plain-language advice for every finding (`fish_doctor/advice.py`) | "White spots" alone does not help. "Raise temperature, treat the whole tank" does. |
+| Ideal temperature, pH and common diseases per species | Owners can compare with their own water test. |
+| Progress bar, annotated video and CSV report downloads | Results can be saved and shared with a vet. |
+| Tips for a good recording + legend in the sidebar | Better input gives better results. |
+| Model loaded once for all visitors (`st.cache_resource`) | Faster for everyone after the first load. |
+| Upload limit (200 MB) and 3-minute cap | Protects the server. |
+| Uploaded videos deleted after checking | Privacy. |
+| Disclaimer on every page | It is a helper, not a vet. |
+
+**Fewer scary false alarms for the public:**
+
+- For unknown species, the "dark patches" check is skipped, because dark bands are too common in normal fish patterns.
+- The green-water warning now says "ignore if the tank has many plants".
+
+```mermaid
+flowchart LR
+    U[Fish owner] --> W{Video, photo or camera?}
+    W -- Video --> V[Full check, both sides, behaviour]
+    W -- Photo / camera --> P[Quick check, one side]
+    V --> R[Results: status, advice, care info]
+    P --> R
+    R --> D[Download video + CSV report]
+```
+
+---
+
+## 13b-2. Chapter 11: Strange movement and "what should I do?"
+
+Owners often notice *behaviour* first: a fish scratching on rocks, bumping into
+glass, spinning or floating sideways. Fish Doctor now watches for these and,
+for every finding, gives **likely causes and numbered steps**.
+
+**Concept: behaviour from trajectories and box shape.** The tracker gives each
+fish a path (position over time) and a box (width × height). A side-on fish
+has a wide box. When it flips to scrape its side, the box shape jumps.
+
+| Behaviour | Rule (last ~3.5 s) | Often means |
+|---|---|---|
+| Flashing / rubbing | Box shape jumps + speed burst, 2+ times | Ich, velvet, flukes, ammonia |
+| Spinning (whirling) | Turns the same way 2+ full circles | Poisoning, nerve problem |
+| Bumping (poor vision) | 3+ sudden stops from full speed | Cloudy eye, popeye, blindness |
+| Tilted / head-down | Box taller than wide most of the time, slow | Swim bladder, dropsy |
+| Shimmying | Wiggles a lot, almost no net travel | Cold or soft water |
+| Glass surfing | Up and down along a side wall | Stress, crowding, reflections |
+| Gasping at surface | Stays in top 12% | Low oxygen, ammonia |
+| Lethargic / bottom / erratic | Speed and position rules | Water, illness, shock |
+
+**Concept: short events vs habits.** A flash or a bump lasts a moment, so it
+counts if seen in more than 15% of the check. Habits (surface, bottom, tilted)
+need more than 50%.
+
+Tall-bodied species (angelfish, discus, oscar, pleco and others) always look
+"tall" in a box, so `tilted` is marked normal for them in `species_db.py`.
+
+While a fish is still being checked, a strange movement turns its circle
+**orange** with `Seen: Flashing` (or the behaviour name).
+
+**🩺 Symptom checker tab.** Some signs a camera cannot see well yet: clamped
+fins, fast gills, cloudy eyes, torn fins, stringy poop, cotton growth. The owner
+ticks what they see and gets causes and step-by-step care. All 16 guides live in
+`fish_doctor/advice.py` (`SYMPTOMS`).
+
+**Tested on 3 new short phone videos:**
+
+![Tetra tank](docs/images/06_tetra_tank.jpg)
+
+*Lemon tetra tank: fish tracked and checked, no strange movement found.*
+
+![Ich video, fish missed](docs/images/07_ich_video_missed.jpg)
+
+*A molly with Ich that scratches itself: **missed**. The video is dark, blue and
+blurry, so the detector did not find the fish often enough to judge movement.*
+
+**Honest status:** the behaviour rules are written and run, but none fired on
+these test videos. The limit is detection on dark, shaky phone videos with
+captions. A detector fine-tuned on such footage is the next step.
+
+---
+
+## 13b-3. Chapter 12: Seeing diseases with words (CLIP zero-shot screen)
+
+Colour rules can find white dots, but not *hole in the head*, *cloudy eyes*,
+*columnaris* or *fin rot*. Training a model needs thousands of labelled photos,
+which we did not have.
+
+**Concept: zero-shot classification with CLIP.** CLIP turns an image and a
+sentence into vectors in the same space. If the vectors are close, the sentence
+describes the image. So each disease is written as sentences, for example
+*"a fish with fin rot, ragged torn frayed fins and tail"*, and CLIP picks the
+closest one, including several "healthy fish" sentences.
+
+**Concept: model reuse.** YOLO-World already loads CLIP for its text prompts.
+`ClipDiseaseScreen.from_detector()` reuses that same CLIP model, so the screen
+adds almost no memory.
+
+```mermaid
+flowchart LR
+    C[Fish crop] --> E[CLIP image encoder]
+    T[Disease sentences] --> X[CLIP text encoder]
+    E --> S[Similarity]
+    X --> S
+    S --> P{Best match}
+    P -- Healthy --> OK[No issue]
+    P -- Disease, prob ≥ 0.35 --> V[Vote]
+    V --> R{Wins ≥ 40% of screens?}
+    R -- Yes --> I[Possible X - AI screen + care steps]
+```
+
+**Diseases screened (12 classes in `fish_doctor/clip_disease.py`):**
+Hole in the head, Fungus, Cloudy eye, Popeye, Columnaris, Fin / tail rot, Ich,
+Velvet, Dropsy, Ulcer, Anchor worm / lice, plus Healthy.
+
+Each one links to a step-by-step care guide in `fish_doctor/advice.py`.
+
+**Concept: prompt engineering.** On the first try CLIP called a fin rot photo
+"columnaris". Adding two more fin-rot sentences (*"a betta fish with torn ragged
+damaged fins"*) changed the answer to **fin rot (65%)**. Healthy tank frames
+stayed **healthy (94–97%)**.
+
+![Fin rot found on a betta](docs/images/08_fin_rot_found.jpg)
+
+*Photo check on a betta with fin rot: "Possible Fin / tail rot (AI screen)".
+The photo already had a white circle and arrow drawn on it, and the colour rules
+mistook them for white spots. Photo: "Fin Rot on Betta Fish" by Dizzy Respect,
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Fin_Rot_on_Betta_Fish.jpg),
+CC BY-SA 4.0, with Fish Doctor annotations added.*
+
+**Other change:** close-up photos of a single fish were missed by the detector,
+so a photo with no detections is now checked as one whole fish.
+
+**Honest status:** the prompts were tuned on one diseased photo. Accuracy on
+other photos is unknown. Use "AI screen" results as a reason to look closer.
+A model trained on labelled disease photos is still the real fix.
+
+---
+
+## 13c. Deploy it (free) on Hugging Face Spaces
+
+The repo is ready for a **Docker Space**: the YAML block at the top of this README
+tells Hugging Face how to run it, and the `Dockerfile` builds the app.
+
+1. Create a free account at [huggingface.co](https://huggingface.co/join).
+2. Click **New Space**, give it a name (for example `fish-doctor`), choose **Docker** → **Blank**, hardware **CPU basic (free)**.
+3. Push this folder to the Space:
+
+   ```bash
+   cd C:\Users\Preeti\Desktop\fish_doctor
+   git init
+   git lfs install
+   git lfs track "*.pt"
+   git add .
+   git commit -m "Fish Doctor first release"
+   git remote add origin https://huggingface.co/spaces/<your-username>/fish-doctor
+   git push origin main
+   ```
+
+   Git asks for a password: use a Hugging Face **access token** with write access
+   (Settings → Access Tokens), not your account password.
+4. Wait for the build (about 10 minutes). The public link is
+   `https://huggingface.co/spaces/<your-username>/fish-doctor`.
+
+Other hosts (Render, Railway, Google Cloud Run, AWS App Runner) can run the same `Dockerfile`.
+Test the image locally first:
+
+```bash
+docker build -t fish-doctor .
+docker run -p 127.0.0.1:8501:8501 fish-doctor
+```
+
+Then open [http://localhost:8501](http://localhost:8501).
+
+**Licence note:** YOLO-World and Ultralytics are AGPL-3.0. A public app that uses
+them must also publish its source code, which a public Space already does.
+
+---
+
 ## 14. How to run it
 
 ```bash
@@ -464,7 +660,10 @@ The first run downloads a CLIP text model (~340 MB) for YOLO-World.
 | Path | Purpose |
 |---|---|
 | `run.py` | Command line tool (video or camera) |
-| `app.py` | Streamlit web app |
+| `app.py` | Streamlit web app for fish owners (video, photo, camera) |
+| `fish_doctor/advice.py` | Plain-language advice for each finding + disclaimer |
+| `Dockerfile`, `.dockerignore` | Container image for deployment |
+| `.streamlit/config.toml` | Upload limit, theme, privacy settings |
 | `fish_doctor/detector.py` | Motion, ONNX, YOLO-World and YOLO detectors + centroid tracker |
 | `fish_doctor/species.py` | Species classifier |
 | `fish_doctor/species_db.py` | 36-species knowledge base: what is normal, ideal water, common diseases |
@@ -476,6 +675,7 @@ The first run downloads a CLIP text model (~340 MB) for YOLO-World.
 | `fish_doctor/annotate.py` | Circles, labels, tick, arrow, info panel |
 | `fish_doctor/pipeline.py` | `FishDoctor` class that ties it all together |
 | `models/` | Model weights, see [models/README.md](models/README.md) |
+| `training/` | Colab notebook to train your own fish, disease and species models, see [training/README.md](training/README.md) |
 | `samples/` | Test videos, see [samples/README.md](samples/README.md) |
 | `docs/` | Flowcharts and images, see [docs/README.md](docs/README.md) |
 

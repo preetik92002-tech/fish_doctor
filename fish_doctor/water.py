@@ -11,7 +11,7 @@ def check_water(frame: np.ndarray) -> tuple[str, str]:
     sharp = cv2.Laplacian(gray, cv2.CV_32F).var()  # low = blurry / murky
     b, g, r = [float(c.mean()) for c in cv2.split(frame)]
     if g > r * 1.25 and g > b * 1.15:
-        return "green", "Green tint: possible algae"
+        return "green", "Green tint: possible algae (ignore if the tank has many plants)"
     if sharp < 15:
         return "cloudy", "Low sharpness: water may be cloudy"
     return "good", "Water looks clear"

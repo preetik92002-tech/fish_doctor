@@ -1,0 +1,15 @@
+# Generated output and private test videos
+output/
+samples/*.mp4
+samples/*.mov
+samples/*.avi
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Large or unused weights (the YOLO-World weights in models/ ARE kept)
+models/*.onnx
+models/fish_world.pt
+models/yolov8n-oiv7.pt

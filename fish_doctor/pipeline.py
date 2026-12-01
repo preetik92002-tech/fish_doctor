@@ -13,10 +13,14 @@ import cv2
 import numpy as np
 
 from . import annotate, health, species_db
+from .clip_disease import ClipDiseaseScreen
 from .disease import DiseaseModel
 from .motion import BEHAVIOUR, MotionPredictor
 from .species import SpeciesClassifier
 from .water import check_water
+
+# Behaviours that happen in short bursts rather than all the time.
+EPISODIC = {"flashing", "whirling", "bumping", "erratic"}
 
 
 @dataclass
@@ -28,6 +32,8 @@ class FishState:
     flag_counts: Counter = field(default_factory=Counter)
     behaviour_counts: Counter = field(default_factory=Counter)
     disease_counts: Counter = field(default_factory=Counter)
+    clip_counts: Counter = field(default_factory=Counter)  # CLIP screen hits per disease
+    clip_runs: int = 0
     frames: int = 0
     checked: bool = False
     issues: list[str] = field(default_factory=list)
@@ -52,6 +58,8 @@ class FishDoctor:
         self.detector = detector
         self.species = species or SpeciesClassifier()
         self.disease = disease or DiseaseModel()
+        # Zero-shot CLIP disease screen, reusing YOLO-World's CLIP (None for other detectors).
+        self.clip_screen = ClipDiseaseScreen.from_detector(detector)
         self.motion = MotionPredictor()
         self.side_frames = side_frames  # frames needed per side
         self.min_frames = min_frames
@@ -88,12 +96,68 @@ class FishDoctor:
         for name, n in st.disease_counts.items():
             if n >= 3:
                 issues.append(f"Model detected: {name}")
+        # CLIP screen: the disease must win in at least 40% of screens (min 2) to count.
+        for key, n in st.clip_counts.items():
+            if n >= max(2, 0.4 * st.clip_runs) or (st.clip_runs == 1 and n == 1):
+                issues.append(f"Possible {ClipDiseaseScreen.label(key)} (AI screen)")
+        # Model findings first: the label on screen only has room for two lines.
+        issues.sort(key=lambda s: not s.startswith(("Model", "Possible")))
         for key, n in st.behaviour_counts.items():
             if key in known["normal"]:
                 continue  # normal habit (e.g. corydoras live at the bottom)
-            if n / max(st.frames, 1) > 0.5:
+            # Short events (a flash, a bump) count with less time; habits need most of it.
+            limit = 0.15 if key in EPISODIC else 0.5
+            if n / max(st.frames, 1) > limit:
                 issues.append(BEHAVIOUR[key])
         return issues
+
+    def check_photo(self, image: np.ndarray):
+        """Analyse a single photo. Only one side is visible, so the verdict is marked
+        as a quick check. Behaviour checks need video and are skipped.
+        Returns (annotated_image, rows)."""
+        if image.shape[1] > self.max_width:
+            s = self.max_width / image.shape[1]
+            image = cv2.resize(image, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+        out, rows = image.copy(), []
+        water = check_water(image)
+        detect = getattr(self.detector, "detect_once", self.detector.detect)
+        dets = detect(image)
+        if not dets:
+            # Close-up photos of one fish are often missed: treat the whole photo as the fish.
+            h, w = image.shape[:2]
+            dets = [(0, (0, 0, w, h))]
+        for i, (tid, box) in enumerate(dets, start=1):
+            x1, y1, x2, y2 = [max(int(v), 0) for v in box]
+            crop = image[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+            st = FishState(uid=i, sig=_signature(crop), frames=1)
+            hint = species_db.name_from_label(getattr(self.detector, "labels", {}).get(tid))
+            if hint:
+                st.species_votes[hint] += 1
+            elif self.species.model is not None:
+                st.species_votes[self.species.predict(crop)] += 1
+            flags, points = health.analyze(crop)
+            for k, v in flags.items():
+                st.flag_counts[k] += int(v)
+            if self.clip_screen:
+                st.clip_runs = 1
+                hit = self.clip_screen.screen(crop)
+                if hit:
+                    st.clip_counts[hit[0]] += 1
+            for name, _, b in self.disease.detect(crop):
+                st.disease_counts[name] += 3  # one photo = one strong vote
+                points.append(((b[0] + b[2]) // 2, (b[1] + b[3]) // 2))
+            st.issues = self._verdict(st)
+            color = annotate.RED if st.issues else annotate.GREEN
+            status = "NEEDS ATTENTION" if st.issues else "LOOKS HEALTHY"
+            annotate.draw_fish(out, (x1, y1, x2, y2), color,
+                               [f"#{i} {st.species}", status] + st.issues[:2], False, points)
+            st.checked = True
+            rows.append(self._row(st))
+        annotate.draw_panel(out, water, len(rows), len(rows), sum(bool(r["issues"]) for r in rows))
+        self.water = water
+        return out, rows
 
     def process(self, frame: np.ndarray):
         """Analyse one BGR frame. Returns (annotated_frame, summary_dict)."""
@@ -120,7 +184,7 @@ class FishDoctor:
                 dx = center[0] - track.hist[-1][0]
                 if abs(dx) > 2:
                     st.sides["L" if dx < 0 else "R"] += 1
-            self.motion.update(tid, center)
+            self.motion.update(tid, center, (x2 - x1, y2 - y1))  # box size -> body tilt / flips
             predicted = self.motion.predict(tid)
 
             points: list[tuple[int, int]] = []
@@ -134,8 +198,18 @@ class FishDoctor:
                 flags, points = health.analyze(crop)
                 for k, v in flags.items():
                     st.flag_counts[k] += int(v)
-                for k, v in self.motion.behaviour(tid, h_img).items():
+                normal = species_db.info(st.species)["normal"]
+                live = []  # strange movement seen right now, shown while checking
+                for k, v in self.motion.behaviour(tid, h_img, frame.shape[1]).items():
                     st.behaviour_counts[k] += int(v)
+                    if v and k not in normal:
+                        live.append(BEHAVIOUR[k].split(" (")[0])
+                # CLIP is slow on CPU: every 10th frame, at most 4 screens per fish.
+                if self.clip_screen and st.frames % 10 == 3 and st.clip_runs < 4:
+                    st.clip_runs += 1
+                    hit = self.clip_screen.screen(crop)
+                    if hit:
+                        st.clip_counts[hit[0]] += 1
                 if st.frames % 5 == 0:
                     for name, _, b in self.disease.detect(crop):
                         st.disease_counts[name] += 1
@@ -155,6 +229,9 @@ class FishDoctor:
                 lines = [f"#{st.uid} {st.species}", "Checking...",
                          f"Left {min(st.sides['L'], self.side_frames)}/{self.side_frames}  "
                          f"Right {min(st.sides['R'], self.side_frames)}/{self.side_frames}"]
+                if live:
+                    color = annotate.ORANGE
+                    lines.append("Seen: " + live[0])
             annotate.draw_fish(out, (x1, y1, x2, y2), color, lines, st.checked, points, predicted)
 
         n_checked = sum(s.checked for s in self.fish.values())
@@ -164,14 +241,18 @@ class FishDoctor:
 
     def report(self) -> list[dict]:
         """One row per fish, used by the web app and the CLI summary."""
-        return [
-            {"id": s.uid, "species": s.species, "checked": s.checked,
-             "status": ("Needs attention" if s.issues else "Healthy") if s.checked else "Checking",
-             "issues": "; ".join(s.issues),
-             # Species care info so the owner can compare with their water test.
-             "ideal_temp_c": "{}-{}".format(*species_db.info(s.species)["temp_c"]),
-             "ideal_ph": "{}-{}".format(*species_db.info(s.species)["ph"]),
-             "watch_for": ", ".join(species_db.info(s.species)["watch"])}
-            for s in self.fish.values()
-            if s.checked or s.frames >= 10  # hide short-lived noise tracks (e.g. moving plants)
-        ]
+        return [self._row(s) for s in self.fish.values()
+                if s.checked or s.frames >= 10]  # hide short-lived noise tracks (e.g. moving plants)
+
+    @staticmethod
+    def _row(s: FishState) -> dict:
+        known = species_db.info(s.species)
+        return {
+            "id": s.uid, "species": s.species, "checked": s.checked,
+            "status": ("Needs attention" if s.issues else "Healthy") if s.checked else "Checking",
+            "issues": "; ".join(s.issues),
+            # Species care info so the owner can compare with their water test.
+            "ideal_temp_c": "{}-{}".format(*known["temp_c"]),
+            "ideal_ph": "{}-{}".format(*known["ph"]),
+            "watch_for": ", ".join(known["watch"]),
+        }

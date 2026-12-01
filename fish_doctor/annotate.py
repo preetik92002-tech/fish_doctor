@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 GREEN, RED, YELLOW, WHITE = (60, 200, 60), (50, 50, 230), (0, 210, 255), (255, 255, 255)
+ORANGE = (0, 140, 255)  # BGR: strange movement seen while still checking
 
 
 def draw_label(img, text, org, color):
@@ -32,11 +33,19 @@ def draw_fish(img, box, color, lines, checked, points=(), predicted=None):
         cv2.circle(img, (x1 + px, y1 + py), 8, RED, 2, cv2.LINE_AA)
     if predicted is not None:  # where the fish is expected to go next
         cv2.arrowedLine(img, (cx, cy), predicted, YELLOW, 2, cv2.LINE_AA, tipLength=0.3)
-    y = max(cy - radius - 4, 18 * len(lines))
+    # Labels go above the circle; if that is off-screen or under the info panel,
+    # put them below the circle, always kept inside the image.
+    img_h, img_w = img.shape[:2]
+    n = len(lines)
+    x = min(max(cx - radius, 0), max(img_w - 260, 0))
+    y = cy - radius - 4
+    if y - 18 * (n - 1) < 110:
+        y = min(cy + radius + 18 * n, img_h - 4)
+    y = max(y, 18 * n)
     for i, text in enumerate(lines):
-        draw_label(img, text, (max(cx - radius, 0), y - 18 * (len(lines) - 1 - i)), color)
+        draw_label(img, text, (x, y - 18 * (n - 1 - i)), color)
     if checked:
-        draw_tick(img, (max(cx - radius, 0) - 26, y - 18 * (len(lines) - 1)))
+        draw_tick(img, (max(x - 26, 0), y - 18 * (n - 1)))
 
 
 def draw_panel(img, water, n_total, n_checked, n_sick):

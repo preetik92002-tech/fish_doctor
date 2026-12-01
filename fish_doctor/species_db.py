@@ -23,7 +23,8 @@ import json
 import os
 
 GENERIC = {
-    "prompt": "fish", "natural": [], "normal": [],
+    # Unknown species: dark bands are too common in fish patterns to judge, so ignore them.
+    "prompt": "fish", "natural": ["black_patches"], "normal": [],
     "temp_c": [22, 28], "ph": [6.5, 7.8], "watch": ["Ich", "Fin rot", "Fungus"],
 }
 
@@ -127,6 +128,14 @@ PROMPT_TO_NAME = {v["prompt"]: k for k, v in SPECIES.items()}
 def prompts() -> list[str]:
     """All species prompts plus the generic 'fish' fallback (last)."""
     return [v["prompt"] for v in SPECIES.values()] + ["fish"]
+
+
+# Tall or flat-bodied animals look "tilted" to the box-shape rule even when healthy.
+TALL_BODIED = {"Angelfish", "Discus", "Severum", "Oscar", "Flowerhorn", "Pleco",
+               "Otocinclus", "Hatchetfish", "Shrimp"}
+for _name in TALL_BODIED:
+    if _name in SPECIES and "tilted" not in SPECIES[_name]["normal"]:
+        SPECIES[_name]["normal"] = SPECIES[_name]["normal"] + ["tilted"]
 
 
 def info(name: str) -> dict:

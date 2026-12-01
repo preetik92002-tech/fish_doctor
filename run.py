@@ -18,11 +18,22 @@ from fish_doctor.species import SpeciesClassifier
 
 # Free pretrained fish detector, used automatically when present.
 DEFAULT_ONNX = os.path.join(os.path.dirname(__file__), "models", "fish_yolo11n.onnx")
+# Fish detector trained with training/fish_doctor_training.ipynb, used automatically when present.
+TRAINED_PT = os.path.join(os.path.dirname(__file__), "models", "fish_detector.pt")
 
 
 def build(args) -> FishDoctor:
     """Create the pipeline from CLI args or environment variables."""
-    fish_w = args.weights or os.getenv("FISH_MODEL") or (DEFAULT_ONNX if os.path.exists(DEFAULT_ONNX) else None)
+    trained = args.weights or os.getenv("FISH_MODEL") or (TRAINED_PT if os.path.exists(TRAINED_PT) else None)
+    if args.detector == "auto":  # a trained fish model (Colab notebook) wins over zero-shot
+        args.detector = "yolo" if trained else "world"
+    if args.detector == "yolo":
+        if not trained:
+            raise SystemExit("No trained model: pass --weights or put models/fish_detector.pt in place.")
+        detector = YoloDetector(trained)  # fast, trained on your own fish
+        return FishDoctor(detector, SpeciesClassifier(args.species_weights or os.getenv("FISH_SPECIES_MODEL")),
+                          DiseaseModel(args.disease_weights or os.getenv("FISH_DISEASE_MODEL")))
+    fish_w = args.weights or (DEFAULT_ONNX if os.path.exists(DEFAULT_ONNX) else None)
     if args.detector == "world":
         detector = WorldDetector()  # free zero-shot model, default
     elif args.detector == "motion" or not fish_w:
@@ -44,8 +55,9 @@ def main():
     p.add_argument("--weights", help="YOLO fish detector weights")
     p.add_argument("--species-weights", help="YOLO classification weights for species")
     p.add_argument("--disease-weights", help="YOLO detection weights for diseases")
-    p.add_argument("--detector", choices=["world", "onnx", "motion"], default="world",
-                   help="world = free YOLO-World (best, default); onnx = light grayscale model; motion = no model")
+    p.add_argument("--detector", choices=["auto", "yolo", "world", "onnx", "motion"], default="auto",
+                   help="auto = trained model if found, else world; yolo = trained .pt (fastest); "
+                        "world = free YOLO-World; onnx = light grayscale model; motion = no model")
     p.add_argument("--step", type=int, default=1, help="process every Nth frame (2 = half the frames)")
     p.add_argument("--max-frames", type=int, default=0, help="stop after this many processed frames (0 = all)")
     args = p.parse_args()

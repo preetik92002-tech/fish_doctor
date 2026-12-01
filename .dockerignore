@@ -1,0 +1,7 @@
+output/
+samples/*.mp4
+samples/*.mov
+**/__pycache__/
+*.pyc
+.git/
+.venv/

@@ -1,6 +1,8 @@
 """Fish detectors. Both return a list of (track_id, (x1, y1, x2, y2))."""
 from __future__ import annotations
 
+import os
+
 import cv2
 import numpy as np
 
@@ -105,8 +107,7 @@ class WorldDetector:
     Weights download automatically on first run (~25 MB + ~340 MB CLIP text model).
     """
 
-    def __init__(self, weights: str | None = None, prompts=None, conf: float = 0.12):
-        import os
+    def __init__(self, weights: str | None = None, prompts=None, conf: float = 0.12, imgsz: int = 640):
 
         if weights is None:  # keep the weights inside the project's models/ folder
             weights = os.path.join(os.path.dirname(__file__), "..", "models", "yolov8s-worldv2.pt")
@@ -118,10 +119,28 @@ class WorldDetector:
         # One prompt per known species (see species_db.py) plus a generic "fish".
         self.model.set_classes(prompts or species_prompts())
         self.conf = conf
+        self.track_conf = 0.05  # low: the tracker itself filters with fish_tracker.yaml
+        self.imgsz = imgsz      # smaller = faster on CPU (640 is ~2x faster than 960)
+        self.tracker_cfg = os.path.join(os.path.dirname(__file__), "fish_tracker.yaml")
         self.labels: dict[int, str] = {}  # track id -> latest class name
 
+    def reset(self) -> None:
+        """Forget tracks so a new video starts with fresh ids (model stays loaded)."""
+        self.model.predictor = None
+        self.labels.clear()
+
+    def detect_once(self, image: np.ndarray):
+        """Detect without tracking (for single photos). Ids are 1, 2, 3, ..."""
+        res = self.model.predict(image, conf=self.conf, imgsz=self.imgsz, verbose=False)[0]
+        out = []
+        for i, (box, k) in enumerate(zip(res.boxes.xyxy.int().tolist(), res.boxes.cls.int().tolist()), 1):
+            self.labels[i] = res.names[k]
+            out.append((i, tuple(box)))
+        return out
+
     def detect(self, frame: np.ndarray):
-        res = self.model.track(frame, persist=True, conf=self.conf, verbose=False)[0]
+        res = self.model.track(frame, persist=True, conf=self.track_conf, imgsz=self.imgsz,
+                               tracker=self.tracker_cfg, verbose=False)[0]
         out = []
         if res.boxes is None or res.boxes.id is None:
             return out
@@ -133,7 +152,11 @@ class WorldDetector:
 
 
 class YoloDetector:
-    """YOLO detector + built-in tracker. Needs fish-trained weights (.pt)."""
+    """Fish detector trained with training/fish_doctor_training.ipynb (fast on CPU)."""
+
+    def reset(self) -> None:
+        """Forget tracks so a new video starts with fresh ids."""
+        self.model.predictor = None
 
     def __init__(self, weights: str, conf: float = 0.35):
         from ultralytics import YOLO  # imported lazily: heavy
@@ -142,7 +165,8 @@ class YoloDetector:
         self.conf = conf
 
     def detect(self, frame: np.ndarray):
-        res = self.model.track(frame, persist=True, conf=self.conf, verbose=False)[0]
+        res = self.model.track(frame, persist=True, conf=self.conf, imgsz=640, verbose=False,
+                               tracker=os.path.join(os.path.dirname(__file__), "fish_tracker.yaml"))[0]
         out = []
         if res.boxes is None or res.boxes.id is None:
             return out

@@ -1,0 +1,10 @@
+[server]
+headless = true
+maxUploadSize = 200          # MB, keep in sync with FISH_MAX_MB
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+primaryColor = "#1f9bd6"

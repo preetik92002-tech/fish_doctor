@@ -1,0 +1,11 @@
+# ByteTrack settings tuned for fish and YOLO-World.
+# YOLO-World gives low scores on aquarium fish (0.1-0.6). The default ByteTrack
+# thresholds (0.25) dropped most fish and split one fish into many ids, so the
+# "both sides seen" check rarely finished.
+tracker_type: bytetrack
+track_high_thresh: 0.15   # first-stage match (default 0.25)
+track_low_thresh: 0.05    # second-stage, weak boxes still keep a track alive
+new_track_thresh: 0.2     # start a new id only for fairly confident boxes
+track_buffer: 90          # keep a lost fish ~3 s (behind plants) before dropping it
+match_thresh: 0.9         # allow bigger jumps between frames (fast fish, skipped frames)
+fuse_score: True
