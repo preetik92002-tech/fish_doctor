@@ -174,9 +174,37 @@ def top_bar(f: Frame, title, step):
 
 
 # ===================================================================== writer
+class _FfmpegPipe:
+    """Streams raw BGR frames into ffmpeg, which encodes H.264 (plays everywhere: Windows,
+    phones, LinkedIn). OpenCV's own mp4v codec does not play in the Windows player."""
+
+    def __init__(self, path):
+        import subprocess
+
+        import imageio_ffmpeg
+
+        self.tmp = path + ".part.mp4"  # write to a temp name, rename only when complete
+        self.path = path
+        self.p = subprocess.Popen(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error",
+             "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+             "-movflags", "+faststart", self.tmp],
+            stdin=subprocess.PIPE)
+
+    def write(self, img):
+        self.p.stdin.write(np.ascontiguousarray(img).tobytes())
+
+    def release(self):
+        self.p.stdin.close()
+        if self.p.wait() != 0:
+            raise RuntimeError("ffmpeg failed to encode the video")
+        os.replace(self.tmp, self.path)
+
+
 class Writer:
     def __init__(self, path):
-        self.v = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), FPS, (W, H))
+        self.v = _FfmpegPipe(path)
         self.n = 0
         self.last = None
 

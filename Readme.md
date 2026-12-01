@@ -741,3 +741,5 @@ The first run downloads a CLIP text model (~340 MB) for YOLO-World.
 6. **Deploy:** Docker image + cloud host, with browser camera support (WebRTC).
 
 > Fish Doctor is a helper, not a vet. Use its warnings as a reason to look closer.
+#   f i s h _ d o c t o r  
+ 
