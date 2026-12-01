@@ -42,8 +42,11 @@ def load_detector():
 
 @st.cache_resource
 def load_extras():
+    # The trained disease model is used automatically when present. The species model is
+    # only used when set on purpose (our first one scored 50%, no better than guessing).
+    disease_w = os.getenv("FISH_DISEASE_MODEL") or os.path.join(os.path.dirname(__file__), "models", "fish_disease.pt")
     return (SpeciesClassifier(os.getenv("FISH_SPECIES_MODEL") or None),
-            DiseaseModel(os.getenv("FISH_DISEASE_MODEL") or None))
+            DiseaseModel(disease_w if os.path.exists(disease_w) else None))
 
 
 def new_doctor() -> FishDoctor:
