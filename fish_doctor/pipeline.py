@@ -38,6 +38,9 @@ class FishState:
     frames: int = 0
     checked: bool = False
     issues: list[str] = field(default_factory=list)
+    last_seen: int = -10**9          # frame number when this fish was last in view
+    last_center: tuple | None = None  # where it was last seen (for re-linking lost tracks)
+    size: float = 50.0               # body length in px (box long side)
 
     @property
     def species(self) -> str:
@@ -66,20 +69,49 @@ class FishDoctor:
         self.side_frames = side_frames  # frames needed per side
         self.min_frames = min_frames
         self.match_threshold = match_threshold
+        self.reid_gap = 75     # frames a lost fish can still be re-linked (~3 s at 25 fps)
+        self.reid_corr = 0.6   # colour similarity needed when position also agrees
+        self.reid_merges = 0   # how many ID switches were repaired (for reports)
         self.fish: dict[int, FishState] = {}
         self.track_to_uid: dict[int, int] = {}
         self.frame_no = 0
         self.water = ("good", "Water not checked yet")
 
     # ------------------------------------------------------------ identity
-    def _uid_for(self, track_id: int, crop: np.ndarray) -> int:
+    def _uid_for(self, track_id: int, crop: np.ndarray, center=None, size: float = 50.0) -> int:
+        """Map a tracker id to a fish (patient) id.
+
+        A tracker often gives one fish a NEW id after it hides behind a plant or crosses
+        another fish (an "ID switch"). Before opening a new patient file we try to hand
+        the new track to an existing fish:
+          1. a recently lost fish (checked or not) near the same place with similar colours
+             -> motion gating + appearance, a light version of DeepSORT-style re-ID;
+          2. any checked fish with very similar colours (it swam away and came back).
+        Fish already seen in this frame are never matched (two tracks can't be one fish).
+        """
         if track_id in self.track_to_uid:
             return self.track_to_uid[track_id]
         sig = _signature(crop)
-        for st in self.fish.values():  # re-match against already-checked fish
-            if st.checked and cv2.compareHist(st.sig, sig, cv2.HISTCMP_CORREL) > self.match_threshold:
-                self.track_to_uid[track_id] = st.uid
-                return st.uid
+        best, best_score = None, 0.0
+        for st in self.fish.values():
+            if st.last_seen == self.frame_no:
+                continue
+            corr = cv2.compareHist(st.sig, sig, cv2.HISTCMP_CORREL)
+            gap = self.frame_no - st.last_seen
+            if center is not None and st.last_center is not None and 0 < gap <= self.reid_gap:
+                dist = float(np.hypot(center[0] - st.last_center[0], center[1] - st.last_center[1]))
+                reach = 1.5 * max(st.size, size) + 4.0 * gap  # how far a fish can swim in `gap` frames
+                if dist < reach and corr > self.reid_corr:
+                    score = corr + 0.5 * (1 - dist / reach)
+                    if score > best_score:
+                        best, best_score = st, score
+                    continue
+            if st.checked and corr > self.match_threshold and corr + 0.1 > best_score:
+                best, best_score = st, corr + 0.1
+        if best is not None:
+            self.track_to_uid[track_id] = best.uid
+            self.reid_merges += 1
+            return best.uid
         uid = len(self.fish) + 1
         self.fish[uid] = FishState(uid=uid, sig=sig)
         self.track_to_uid[track_id] = uid
@@ -179,8 +211,13 @@ class FishDoctor:
             crop = frame[y1:y2, x1:x2]
             if crop.size == 0:
                 continue
-            st = self.fish[self._uid_for(tid, crop)]
             center = ((x1 + x2) / 2, (y1 + y2) / 2)
+            size = float(max(x2 - x1, y2 - y1))
+            st = self.fish[self._uid_for(tid, crop, center, size)]
+            st.last_seen, st.last_center = self.frame_no, center
+            st.size = 0.8 * st.size + 0.2 * size if st.frames else size
+            if st.frames % 15 == 0:  # slowly adapt the colour signature (light, pose changes)
+                st.sig = (0.8 * st.sig + 0.2 * _signature(crop)).astype(np.float32)
 
             # Side of the body facing the camera: a fish moving left shows its left side.
             track = self.motion.tracks.get(tid)

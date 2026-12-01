@@ -428,6 +428,7 @@ accuracy now depends on better models, mainly a trained disease model.
 | 3 | Stretched input lowered scores | Letterboxing | Pad to square ✅ |
 | 4 | General model only saw plants | Dataset bias | Switched to zero-shot ✅ |
 | 5 | Fish lost behind plants | Tracking | Keep lost tracks 10 frames ✅ |
+| 5b | One fish gets many ids | ID switches | Motion-gated colour re-ID: 39 → 13 files on the tetra video ✅ |
 | 6 | Same fish checked twice | Re-identification | Colour histogram match ✅ |
 | 7 | Stripes flagged as disease | Hand-made rules vs learned features | Needs trained disease model ⏳ |
 | 8 | Green plants = "algae" | Whole-frame colour average | Check open water only ⏳ |
@@ -629,6 +630,46 @@ They now need 3 full circles (was 2) and stronger speed spikes. Result: 3 → 1
 **Still open:**
 - One fish still gets several ids (62 ids for ~20 fish), so many never finish the both-sides check.
 - Species needs a real dataset with many species and photos.
+
+---
+
+## 13b-5. Chapter 14: Repairing ID switches (one fish, one patient file)
+
+**Problem.** ByteTrack gives a fish a *new* track id when it hides behind a plant or
+crosses another fish. Every new id opened a new patient file, so the both-sides
+check started again from zero and many fish were never finished.
+
+**Concept: motion-gated appearance re-identification** (a light version of the
+idea behind DeepSORT). Before opening a new file for a new track, Fish Doctor
+looks for a fish that was **lost in the last 75 frames**, and checks two things:
+
+| Check | Rule |
+|---|---|
+| Position | New box is within `1.5 × body length + 4 px × frames lost` of where the fish was last seen |
+| Colours | HSV histogram correlation > 0.6 |
+| Not double-counted | A fish already seen in this frame is never matched |
+
+The best match (colour + closeness score) takes the new track. The colour
+signature also adapts slowly (every 15 frames) to light and pose changes.
+
+```mermaid
+flowchart LR
+    N[New track id] --> L{Fish lost in last 75 frames<br/>close by + similar colours?}
+    L -- yes --> M[Re-link: same patient file,<br/>side counts kept]
+    L -- no --> C{Checked fish with<br/>very similar colours?}
+    C -- yes --> M
+    C -- no --> F[New patient file]
+```
+
+**Result (same 200 frames, same models, A/B test):**
+
+| Video | Patient files before | After | Fully checked before | After |
+|---|---|---|---|---|
+| Community tank | 36 | **27** | 4 | 4 |
+| Lemon tetra phone video | 39 | **13** | 9 | **10** |
+
+The tetra tank has about a dozen fish, so 13 files is now close to the truth.
+Speed stayed the same (~4.5 frames/s).
 
 ---
 
