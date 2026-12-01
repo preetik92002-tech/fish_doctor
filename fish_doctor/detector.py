@@ -154,6 +154,10 @@ class WorldDetector:
 class YoloDetector:
     """Fish detector trained with training/fish_doctor_training.ipynb (fast on CPU)."""
 
+    def warmup(self) -> None:
+        """Run once on a blank frame so the first real frame is not slow."""
+        self.model.predict(np.zeros((360, 640, 3), np.uint8), imgsz=640, verbose=False)
+
     def reset(self) -> None:
         """Forget tracks so a new video starts with fresh ids."""
         self.model.predictor = None
