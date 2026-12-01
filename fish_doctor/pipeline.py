@@ -56,6 +56,7 @@ class FishDoctor:
                  disease: DiseaseModel | None = None, side_frames: int = 10,
                  min_frames: int = 30, match_threshold: float = 0.9, max_width: int = 960):
         self.max_width = max_width
+        self.disease_per_frame = 3  # cap on disease-model crops per frame (keeps latency flat)
         self.detector = detector
         self.species = species or SpeciesClassifier()
         self.disease = disease or DiseaseModel()
@@ -116,8 +117,8 @@ class FishDoctor:
         """Analyse a single photo. Only one side is visible, so the verdict is marked
         as a quick check. Behaviour checks need video and are skipped.
         Returns (annotated_image, rows)."""
-        if image.shape[1] > self.max_width:
-            s = self.max_width / image.shape[1]
+        if max(image.shape[:2]) > self.max_width:
+            s = self.max_width / max(image.shape[:2])
             image = cv2.resize(image, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
         out, rows = image.copy(), []
         water = check_water(image)
@@ -163,8 +164,9 @@ class FishDoctor:
     def process(self, frame: np.ndarray):
         """Analyse one BGR frame. Returns (annotated_frame, summary_dict)."""
         self.frame_no += 1
-        if frame.shape[1] > self.max_width:  # shrink big frames: faster, uses less memory
-            scale = self.max_width / frame.shape[1]
+        # Shrink big frames by their LONG side, so portrait phone videos are not left huge.
+        if max(frame.shape[:2]) > self.max_width:
+            scale = self.max_width / max(frame.shape[:2])
             frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         if self.frame_no % 30 == 1:
             self.water = check_water(frame)
@@ -215,7 +217,6 @@ class FishDoctor:
                 # Disease model: every 5th frame, at most 6 times per fish (it is the slowest step).
                 # Crops are collected and screened together after the loop (one batched call).
                 if st.frames % 5 == 0 and st.disease_runs < 6 and self.disease.model is not None:
-                    st.disease_runs += 1
                     pending.append((st, crop))
                 if (st.sides["L"] >= self.side_frames and st.sides["R"] >= self.side_frames
                         and st.frames >= self.min_frames):
@@ -238,7 +239,11 @@ class FishDoctor:
             annotate.draw_fish(out, (x1, y1, x2, y2), color, lines, st.checked, points, predicted)
 
         # One batched disease-model call for every fish due a screen in this frame.
+        # At most `disease_per_frame` crops, least-screened fish first, so no frame stalls.
+        pending = sorted(pending, key=lambda p: p[0].disease_runs)[: self.disease_per_frame]
         if pending:
+            for st, _ in pending:
+                st.disease_runs += 1
             for (st, _), found in zip(pending, self.disease.detect_batch([c for _, c in pending])):
                 for name, _, _ in found:
                     st.disease_counts[name] += 1
