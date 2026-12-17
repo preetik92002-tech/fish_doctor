@@ -12,9 +12,10 @@
 ![Tests](https://img.shields.io/badge/pytest-14%20tests-0A9EDC?logo=pytest&logoColor=white)
 ![Status](https://img.shields.io/badge/status-prototype-f5a524)
 
-<img src="docs/images/09_trained_model.jpg" alt="Fish Doctor marking fish in a community tank" width="820">
+<img src="docs/images/10_demo_tracking.gif" alt="Fish Doctor tracking fish live in a community tank" width="720">
 
-*The trained detector circles each fish, tracks it, and shows its health check progress.*
+*Real output on `samples/demo.mp4`: each fish gets an ID, a circle, a both-sides counter
+(`Left x/10  Right y/10`) and a yellow arrow for where it will swim next.*
 
 </div>
 
@@ -26,6 +27,7 @@
 ## Contents
 
 - [What it does](#-what-it-does)
+- [Gallery](#-gallery)
 - [Results](#-results)
 - [How it works](#-how-it-works)
 - [Quick start](#-quick-start)
@@ -52,6 +54,35 @@
 | 📋 | **Owner-friendly output** | Fish cards, care steps, annotated video and CSV report |
 
 The web app has four tabs: **🎥 Video**, **🖼 Photo**, **📷 Camera** and **🩺 Symptom checker**.
+
+---
+
+## 📸 Gallery
+
+All images are real Fish Doctor output. Nothing is drawn by hand.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/11_demo_frame.jpg" alt="Annotated frame with fish IDs and side counters"></td>
+<td width="50%"><img src="docs/images/09_trained_model.jpg" alt="Trained detector finding angelfish and discus"></td>
+</tr>
+<tr>
+<td><b>Live check.</b> Yellow = still checking, green = checked healthy. The top panel shows
+fish seen, fish checked and the water hint.</td>
+<td><b>Trained detector.</b> It finds the large angelfish and discus that the zero-shot
+YOLO-World detector missed.</td>
+</tr>
+<tr>
+<td><img src="docs/images/08_fin_rot_found.jpg" alt="Betta photo flagged for possible fin rot"></td>
+<td><img src="docs/images/05_species_aware.jpg" alt="Species-aware check ignoring natural stripes"></td>
+</tr>
+<tr>
+<td><b>Photo check.</b> A betta with fin rot flagged by the CLIP zero-shot screen
+(YOLO-World mode). Photo: Dizzy Respect,
+<a href="https://commons.wikimedia.org/wiki/File:Fin_Rot_on_Betta_Fish.jpg">Wikimedia Commons</a>, CC BY-SA 4.0.</td>
+<td><b>Species-aware.</b> A discus's natural stripes are no longer called "dark patches".</td>
+</tr>
+</table>
 
 ---
 
