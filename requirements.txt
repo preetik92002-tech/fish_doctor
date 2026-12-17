@@ -1,8 +1,9 @@
-opencv-python-headless>=4.9
-numpy>=1.26
-pandas>=2.0
-torch>=2.2
-torchvision>=0.17
-ultralytics>=8.3
+# Pinned to the versions tested on this machine (Python 3.11.6, 2026-12-17).
+opencv-python-headless==4.13.0.92
+numpy==2.4.4
+pandas==3.0.3
+torch==2.11.0
+torchvision==0.26.0
+ultralytics==8.4.41
 clip @ git+https://github.com/ultralytics/CLIP.git
-streamlit>=1.35
+streamlit==1.63.0
