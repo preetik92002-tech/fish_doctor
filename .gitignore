@@ -13,3 +13,25 @@ __pycache__/
 models/*.onnx
 models/fish_world.pt
 models/yolov8n-oiv7.pt
+
+# Secrets and local config
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Datasets and training runs (never commit data)
+data/
+datasets/
+runs/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+
+# Benchmark scratch (results/*.json are kept)
+results/*.onnx
+results/*.tmp
+exports/
+
+# Small demo clip (under 5 MB) is kept so the app runs from a fresh clone
+!samples/demo.mp4
