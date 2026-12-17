@@ -61,12 +61,10 @@ def hardware() -> dict:
         cpu = out or cpu
     except Exception:  # noqa: BLE001
         pass
-    total_gb, free_gb = ram_gb()
     return {
         "cpu": cpu,
         "logical_cores": os.cpu_count(),
-        "ram_total_gb": total_gb,
-        "ram_free_gb_at_start": free_gb,
+        "ram_total_gb": ram_gb()[0],
         "os": platform.platform(),
         "python": platform.python_version(),
         "torch": torch.__version__,
@@ -134,6 +132,8 @@ def main() -> None:
     entry = {
         "imgsz": args.imgsz,
         "batch": 1,
+        # Free RAM is per run: a run that starts short of RAM swaps and reads slow.
+        "ram_free_gb_at_start": ram_gb()[1],
         "warmup_runs": args.warmup,
         "timed_runs": args.runs,
         "date_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
