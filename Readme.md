@@ -1,47 +1,238 @@
----
-title: Fish Doctor
-emoji: 🐟
-colorFrom: blue
-colorTo: green
-sdk: docker
-app_port: 8501
-pinned: false
-short_description: Check your aquarium fish health from a video or photo
----
+<div align="center">
 
 # 🐟 Fish Doctor
 
-> An AI that watches an aquarium, names every fish, checks if it is healthy,
-> warns about bad water, predicts where each fish will swim next, and
-> remembers which fish it has already checked.
+**An AI that watches an aquarium video, finds every fish, follows it, and flags signs of disease or strange behaviour.**
 
-This README tells the story of how Fish Doctor was built in one day: the idea,
-the concepts behind each part, what broke, and how each problem was solved.
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
+![YOLOv8](https://img.shields.io/badge/Ultralytics-YOLOv8n-111F68)
+![ByteTrack](https://img.shields.io/badge/Tracking-ByteTrack-1f9bd6)
+![ONNX](https://img.shields.io/badge/Export-ONNX-005CED?logo=onnx&logoColor=white)
+![Tests](https://img.shields.io/badge/pytest-14%20tests-0A9EDC?logo=pytest&logoColor=white)
+![Status](https://img.shields.io/badge/status-prototype-f5a524)
 
----
+<img src="docs/images/09_trained_model.jpg" alt="Fish Doctor marking fish in a community tank" width="820">
 
-## Table of contents
+*The trained detector circles each fish, tracks it, and shows its health check progress.*
 
-1. [The idea](#1-the-idea)
-2. [The starting point: one 2-minute video](#2-the-starting-point-one-2-minute-video)
-3. [The big picture](#3-the-big-picture)
-4. [Chapter 1: Finding the fish](#4-chapter-1-finding-the-fish)
-5. [Chapter 2: Following the fish (tracking)](#5-chapter-2-following-the-fish-tracking)
-6. [Chapter 3: Seeing both sides of the body](#6-chapter-3-seeing-both-sides-of-the-body)
-7. [Chapter 4: The health check](#7-chapter-4-the-health-check)
-8. [Chapter 5: Predicting the next movement](#8-chapter-5-predicting-the-next-movement)
-9. [Chapter 6: Checking the water](#9-chapter-6-checking-the-water)
-10. [Chapter 7: The tick mark, checking a fish only once](#10-chapter-7-the-tick-mark-checking-a-fish-only-once)
-11. [Chapter 8: Running on a laptop with almost no memory](#11-chapter-8-running-on-a-laptop-with-almost-no-memory)
-12. [The result](#12-the-result)
-13. [Problems we faced (summary)](#13-problems-we-faced-summary)
-14. [How to run it](#14-how-to-run-it)
-15. [Project layout](#15-project-layout)
-16. [What is next](#16-what-is-next)
+</div>
+
+> ⚠️ **Fish Doctor is a helper, not a vet.** It can miss problems and raise false alarms.
+> It is not a substitute for a veterinary diagnosis.
 
 ---
 
-## 1. The idea
+## Contents
+
+- [What it does](#-what-it-does)
+- [Results](#-results)
+- [How it works](#-how-it-works)
+- [Quick start](#-quick-start)
+- [Project layout](#-project-layout)
+- [Engineering highlights](#-engineering-highlights)
+- [Limitations](#-limitations)
+- [Build story](#-build-story)
+
+---
+
+## ✨ What it does
+
+| | Feature | How |
+|---|---|---|
+| 🔍 | **Finds every fish** | YOLOv8n detector trained on our own tank frames |
+| 🧭 | **Follows each fish** | ByteTrack, tuned for fish hiding behind plants |
+| 🪪 | **One fish, one patient file** | Re-identification by position + colour histogram |
+| ↔️ | **Checks both sides** | Swimming direction tells which side faces the camera |
+| 🩺 | **Disease model** | 7-class YOLOv8n detector (6 diseases + healthy) |
+| 🎨 | **Colour rules** | White spots, red patches, grey patches, dark patches, pale colour |
+| 🌀 | **10 behaviour rules** | Flashing, spinning, bumping, gasping, lethargy and more |
+| 🐠 | **Species-aware** | Natural stripes or bottom-dwelling are not called disease |
+| 💧 | **Water hints** | Green tint and cloudiness |
+| 📋 | **Owner-friendly output** | Fish cards, care steps, annotated video and CSV report |
+
+The web app has four tabs: **🎥 Video**, **🖼 Photo**, **📷 Camera** and **🩺 Symptom checker**.
+
+---
+
+## 📊 Results
+
+All model scores are **validation** scores. Ultralytics saved them inside each checkpoint at the
+end of training, and they were read back with `torch.load(...)["train_metrics"]`.
+**No test-set evaluation exists yet.**
+
+### Models
+
+| Model | Task | Params | mAP@50 | mAP@50-95 | Precision | Recall | Source |
+|---|---|---|---|---|---|---|---|
+| Fish detector (YOLOv8n) | 1 class: fish | 3.14M | **0.845** | 0.536 | 0.881 | 0.786 | `models/fish_detector.pt` |
+| Disease detector (YOLOv8n) | 7 classes | 3.14M | **0.589** | 0.395 | 0.785 | 0.523 | `models/fish_disease.pt` |
+| Species classifier (YOLOv8n-cls) | 2 classes | 1.44M | top-1 accuracy **0.50** (chance level, not used) | | | | `models/fish_species.pt` |
+
+> The fish detector was trained and validated on boxes drawn by YOLO-World (pseudo-labels).
+> Its scores measure agreement with YOLO-World, not with human-drawn boxes.
+
+### Disease classes
+
+| Code | Meaning | Used as |
+|---|---|---|
+| `BDA` | Bacterial disease (Aeromoniasis) | Disease |
+| `BGD` | Bacterial gill disease | Disease |
+| `BRD` | Bacterial red disease | Disease |
+| `FDS` | Fungal disease (Saprolegniasis) | Disease |
+| `HF` | Healthy fish | **Healthy**, never reported as a finding |
+| `PD` | Parasitic disease | Disease |
+| `WTD` | White tail disease | Disease |
+
+### Speed on a laptop CPU (preliminary)
+
+Measured on an AMD Ryzen 5 5500U (6 cores, 12 threads), batch 1, model forward pass only,
+100 timed runs after 10 warm-up runs. Source: `results/benchmark.json`.
+
+| Model | Input | PyTorch p50 / p95 | ONNX Runtime p50 / p95 | Free RAM at start |
+|---|---|---|---|---|
+| Fish detector | 640 px | 408.33 / 1913.42 ms | 187.09 / 358.58 ms | 0.05 GB |
+| Disease detector | 800 px | 271.46 / 570.34 ms | 164.61 / 305.07 ms | 0.75 GB |
+
+> ⚠️ These runs had very little free RAM, so the numbers are noisy and slower than normal.
+> They will be re-measured on a machine with free memory. The ONNX files are about twice as
+> large (12.77 / 12.87 MB vs 6.48 / 6.54 MB) because the `.pt` checkpoints store fp16 weights
+> and the ONNX export stores fp32.
+
+### Not measured yet
+
+Test-set scores, per-class precision/recall, F1, ROC-AUC, calibration, tracking scores
+(MOTA, IDF1) and live-site speed. They need the labelled datasets, which are not in this repository.
+
+---
+
+## 🧠 How it works
+
+```mermaid
+flowchart LR
+    A[Video / photo / camera] --> R[Resize long side to 640 px]
+    R --> D[YOLOv8n fish detector]
+    D --> T[ByteTrack]
+    T --> I[Re-ID: one patient file per fish]
+    I --> C{Already checked?}
+    C -- yes --> K[Keep verdict + tick]
+    C -- no --> H[Colour rules]
+    C -- no --> B[Behaviour rules<br/>Kalman + track history]
+    C -- no --> M[Disease model<br/>batched, capped]
+    H --> V{Both sides seen?}
+    B --> V
+    M --> V
+    V -- yes --> O[Verdict + care steps]
+    V -- no --> P[Show progress]
+    O --> U[Cards, video, CSV]
+    K --> U
+```
+
+| Step | File | Detail |
+|---|---|---|
+| Detect | `fish_doctor/detector.py` | `YoloDetector`, conf 0.35, 640 px |
+| Track | `fish_doctor/fish_tracker.yaml` | ByteTrack, keeps a lost fish 90 frames |
+| Re-identify | `fish_doctor/pipeline.py` `_uid_for()` | Lost ≤ 75 frames, close by, colour correlation > 0.6 |
+| Health rules | `fish_doctor/health.py` | HSV colour checks, flagged if seen in > 40% of frames |
+| Behaviour | `fish_doctor/motion.py` | Kalman filter + 90-frame history, 10 rules |
+| Disease | `fish_doctor/disease.py` | Every 5th frame, ≤ 6 per fish, ≤ 3 crops per frame, 2 hits needed |
+| Verdict | `fish_doctor/pipeline.py` `_verdict()` | Drops what is normal for the species (`species_db.py`) |
+| App | `app.py` | Streamlit, models cached once for all visitors |
+
+---
+
+## 🚀 Quick start
+
+```bash
+git clone https://github.com/preetik92002-tech/fish_doctor.git
+cd fish_doctor
+pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+
+# Web app
+streamlit run app.py
+
+# Command line, on the 12 s sample clip
+python run.py --video samples/demo.mp4 --out output/result.mp4
+```
+
+Developer tools:
+
+```bash
+pip install -r requirements-dev.txt
+ruff check fish_doctor scripts tests
+pytest -q
+
+# Evaluate on a held-out split (needs a data.yaml)
+python scripts/evaluate.py --weights models/fish_detector.pt --data path/to/data.yaml --split test
+
+# Export to ONNX and benchmark CPU latency
+python scripts/export_onnx.py --weights models/fish_detector.pt
+python scripts/benchmark.py --name fish_detector --pt models/fish_detector.pt --onnx exports/fish_detector.onnx
+```
+
+`samples/demo.mp4` is a 12 s, 960×540, 2.56 MB clip cut from the original test video.
+
+---
+
+## 🗂 Project layout
+
+| Path | Purpose |
+|---|---|
+| `app.py` | Streamlit web app (video, photo, camera, symptom checker) |
+| `run.py` | Command line tool (video file or live camera) |
+| `fish_doctor/pipeline.py` | `FishDoctor`: ties detection, tracking, re-ID and checks together |
+| `fish_doctor/detector.py` | YOLO, YOLO-World, ONNX and motion detectors |
+| `fish_doctor/disease.py` | Disease model wrapper (detector or crop classifier) |
+| `fish_doctor/health.py` | HSV colour rules |
+| `fish_doctor/motion.py` | Kalman prediction and behaviour rules |
+| `fish_doctor/species_db.py` | What is normal per species, ideal water, common diseases |
+| `fish_doctor/advice.py` | Plain-language care steps and disclaimer |
+| `scripts/` | `evaluate.py`, `export_onnx.py`, `benchmark.py`, `profile_app.py` |
+| `tests/` | pytest unit tests (no model weights needed) |
+| `models/` | Trained weights, see [models/README.md](models/README.md) |
+| `training/` | Colab training notebook, see [training/README.md](training/README.md) |
+| `results/` | Measured numbers (`benchmark.json`, `app_profile_local.json`) |
+| `docs/images/` | Screenshots used in this README |
+
+---
+
+## 🛠 Engineering highlights
+
+- **Time-based frame sampling.** The app checks a set number of frames per second, and
+  `cap.grab()` skips frames without decoding them.
+- **Bounded model cost.** The disease model runs in one batched call, every 5th frame, at most
+  6 times per fish and 3 crops per frame. Fish with a verdict are not analysed again.
+- **Votes over time.** One frame can lie (glare, reflections). A colour flag needs > 40% of
+  frames, short behaviours 15%, habits 50%.
+- **Species-aware rules** cut false alarms from natural stripes and normal habits.
+- **Re-identification** repairs tracker ID switches so the both-sides check can finish.
+- **Reliability.** Models are cached and warmed up once, the tracker resets between videos,
+  uploads are deleted after checking, and bad frame reads are retried.
+- **Tooling.** ONNX export, a CPU latency benchmark that records hardware and free RAM,
+  pinned requirements, ruff, pytest and a GitHub Actions workflow.
+
+---
+
+## ⚠️ Limitations
+
+- **Pseudo-labels.** The detector's mAP is measured against YOLO-World boxes, not human labels.
+- **Disease recall is 0.523** on validation: the model misses about half the sick fish it should find.
+- **The species model is at chance level** (top-1 0.50 on 2 classes), so species often shows as "Unknown fish".
+- **No test-set evaluation yet.** Every score above is a validation score.
+- **Colour rules can be fooled** by natural patterns, glare and marks drawn on photos.
+- **Speed numbers are preliminary** (low-RAM runs).
+- **Not deployed yet.** The app runs locally; a public Streamlit Community Cloud deployment is planned.
+- **Not a vet.** Always confirm with a water test kit and a fish health professional.
+
+---
+
+## 📖 Build story
+
+The notes below tell how Fish Doctor was built: what was tried, what broke and how it was fixed.
+They are the author's development log. Numbers in them come from one-off experiments and were
+not re-measured for the Results section above.
+
+### 1. The idea
 
 Aquarium owners usually notice a sick fish too late. By the time white spots or
 torn fins are obvious, the disease has often spread to the whole tank.
@@ -66,7 +257,7 @@ Two input modes were planned from day one:
 
 ---
 
-## 2. The starting point: one 2-minute video
+### 2. The starting point: one 2-minute video
 
 All testing used one real aquarium video: **1920×1080, 50 fps, 8925 frames (~3 min)**.
 
@@ -83,7 +274,7 @@ This video is hard on purpose:
 
 ---
 
-## 3. The big picture
+### 3. The big picture
 
 Every frame goes through the same pipeline:
 
@@ -112,7 +303,7 @@ for a better model later without touching the rest.
 
 ---
 
-## 4. Chapter 1: Finding the fish
+### 4. Chapter 1: Finding the fish
 
 **Concept: object detection.** A detector looks at an image and returns boxes
 around the objects it knows, each with a confidence score from 0 to 1.
@@ -120,7 +311,7 @@ around the objects it knows, each with a confidence score from 0 to 1.
 Finding a detector that actually sees fish in *this* video was the hardest part.
 Four approaches were tried.
 
-### Attempt 1: Motion detection (no AI)
+#### Attempt 1: Motion detection (no AI)
 
 **Concept: background subtraction (MOG2).** The camera does not move, so the
 algorithm learns what the "empty" tank looks like. Anything that differs from
@@ -134,7 +325,7 @@ Most of them were leaves.
 - Skip the first 40 frames so the background model can learn first (warm-up).
 - Ignore tracks that live for fewer than 10 frames.
 
-### Attempt 2: A pretrained fish detector (YOLO11n, grayscale)
+#### Attempt 2: A pretrained fish detector (YOLO11n, grayscale)
 
 **Concept: transfer learning.** Use a model someone else already trained on fish.
 We used the free `akridge/yolo11-fish-detector-grayscale` model from Hugging Face
@@ -148,7 +339,7 @@ We also learned that YOLO expects **letterboxing**: the image is padded to a
 square instead of stretched. Letterboxing raised the score a little (to 0.21),
 but the model was still not usable.
 
-### Attempt 3: A general detector with a "Fish" class (YOLOv8n Open Images)
+#### Attempt 3: A general detector with a "Fish" class (YOLOv8n Open Images)
 
 YOLOv8 trained on Google's Open Images dataset knows 601 classes, including
 `Fish`, `Goldfish`, `Seahorse` and `Shark`.
@@ -160,7 +351,7 @@ YOLOv8 trained on Google's Open Images dataset knows 601 classes, including
 **Problem:** the "Fish" photos in that dataset are mostly fish on plates, in
 hands or from above. Side views of aquarium fish behind plants were too different.
 
-### Attempt 4: Zero-shot detection (YOLO-World) ✅
+#### Attempt 4: Zero-shot detection (YOLO-World) ✅
 
 **Concept: open-vocabulary (zero-shot) detection.** YOLO-World is paired with a
 **CLIP** text model, which links words and images. Instead of a fixed list of
@@ -183,7 +374,7 @@ names, the detector also gives a **first species guess** for free.
 
 ---
 
-## 5. Chapter 2: Following the fish (tracking)
+### 5. Chapter 2: Following the fish (tracking)
 
 **Concept: multi-object tracking.** A detector works on one frame at a time.
 To say "this is fish #7, the same one as before", every detection must be
@@ -201,7 +392,7 @@ forgetting it.
 
 ---
 
-## 6. Chapter 3: Seeing both sides of the body
+### 6. Chapter 3: Seeing both sides of the body
 
 A disease can sit on only one side of a fish. A fair check must look at both sides.
 
@@ -225,11 +416,11 @@ the progress.
 
 ---
 
-## 7. Chapter 4: The health check
+### 7. Chapter 4: The health check
 
 Health is judged from three sources:
 
-### a) Colour checks (always on, no model)
+#### a) Colour checks (always on, no model)
 
 **Concept: HSV colour space.** HSV splits a colour into *hue* (which colour),
 *saturation* (how strong) and *value* (how bright). Disease signs are easier to
@@ -250,14 +441,14 @@ is measured.
 **Concept: voting over time.** One frame can lie because of light or reflection.
 A problem only counts if it shows up in **more than 40% of frames**.
 
-### b) Trained disease model (optional)
+#### b) Trained disease model (optional)
 
 `disease.py` can load a YOLO model trained on a fish-disease dataset with
 12 classes: Ich, Velvet, Fin rot, Fungus, Columnaris, Dropsy, Popeye,
 Cloudy eye, Ulcer, Gill disease, Parasites and Bacterial infection.
 Each finding is drawn as a red circle on the spot.
 
-### c) Behaviour (from movement)
+#### c) Behaviour (from movement)
 
 Sick fish often *act* sick before they *look* sick:
 
@@ -276,7 +467,7 @@ A trained disease model can.
 
 ---
 
-## 8. Chapter 5: Predicting the next movement
+### 8. Chapter 5: Predicting the next movement
 
 **Concept: the Kalman filter.** It keeps a guess of each fish's position *and*
 speed. Every frame it:
@@ -299,7 +490,7 @@ behaviour checks above.
 
 ---
 
-## 9. Chapter 6: Checking the water
+### 9. Chapter 6: Checking the water
 
 Two quick checks run on the whole frame every 30 frames:
 
@@ -317,7 +508,7 @@ or to compare against a "clean tank" reference frame.
 
 ---
 
-## 10. Chapter 7: The tick mark, checking a fish only once
+### 10. Chapter 7: The tick mark, checking a fish only once
 
 Once a fish has a verdict, it should not be checked again every time it swims by.
 
@@ -340,7 +531,7 @@ stateDiagram-v2
 
 ---
 
-## 11. Chapter 8: Running on a laptop with almost no memory
+### 11. Chapter 8: Running on a laptop with almost no memory
 
 The development laptop had only **250–500 MB of free RAM** most of the day.
 This caused a chain of failures:
@@ -354,7 +545,7 @@ This caused a chain of failures:
 
 ---
 
-## 11b. Chapter 9: Making it work for every species
+### 11b. Chapter 9: Making it work for every species
 
 The stripe false alarm showed a deeper truth: **"healthy" looks different for
 every species.** Black bands are normal on an angelfish, red is normal on a
@@ -399,7 +590,7 @@ change is needed. An example (Bala shark) is included.
 
 ---
 
-## 12. The result
+### 12. The result
 
 ![Fish Doctor output](docs/images/04_fish_doctor_output.jpg)
 
@@ -419,7 +610,7 @@ accuracy now depends on better models, mainly a trained disease model.
 
 ---
 
-## 13. Problems we faced (summary)
+### 13. Problems we faced (summary)
 
 | # | Problem | Concept involved | Solution / status |
 |---|---|---|---|
@@ -438,7 +629,7 @@ accuracy now depends on better models, mainly a trained disease model.
 
 ---
 
-## 13b. Chapter 10: Making it ready for every fish owner
+### 13b. Chapter 10: Making it ready for every fish owner
 
 A tool is only useful if anyone can use it without reading code. The web app
 (`app.py`) was rebuilt for fish owners:
@@ -473,7 +664,7 @@ flowchart LR
 
 ---
 
-## 13b-2. Chapter 11: Strange movement and "what should I do?"
+### 13b-2. Chapter 11: Strange movement and "what should I do?"
 
 Owners often notice *behaviour* first: a fish scratching on rocks, bumping into
 glass, spinning or floating sideways. Fish Doctor now watches for these and,
@@ -526,7 +717,7 @@ captions. A detector fine-tuned on such footage is the next step.
 
 ---
 
-## 13b-3. Chapter 12: Seeing diseases with words (CLIP zero-shot screen)
+### 13b-3. Chapter 12: Seeing diseases with words (CLIP zero-shot screen)
 
 Colour rules can find white dots, but not *hole in the head*, *cloudy eyes*,
 *columnaris* or *fin rot*. Training a model needs thousands of labelled photos,
@@ -583,7 +774,7 @@ A model trained on labelled disease photos is still the real fix.
 
 ---
 
-## 13b-4. Chapter 13: Our own trained models
+### 13b-4. Chapter 13: Our own trained models
 
 Zero-shot models hit their limit: slow (0.7–1.3 frames/s), low scores, broken
 tracks. So we trained our own on a free Colab T4 GPU with
@@ -633,7 +824,7 @@ They now need 3 full circles (was 2) and stronger speed spikes. Result: 3 → 1
 
 ---
 
-## 13b-5. Chapter 14: Repairing ID switches (one fish, one patient file)
+### 13b-5. Chapter 14: Repairing ID switches (one fish, one patient file)
 
 **Problem.** ByteTrack gives a fish a *new* track id when it hides behind a plant or
 crosses another fish. Every new id opened a new patient file, so the both-sides
@@ -673,7 +864,7 @@ Speed stayed the same (~4.5 frames/s).
 
 ---
 
-## 13b-6. Chapter 15: One disease model from many datasets
+### 13b-6. Chapter 15: One disease model from many datasets
 
 The first disease model learned from one farm dataset (2,444 images) and missed
 about half the sick fish. Most open datasets are small and use different labels
@@ -717,114 +908,8 @@ confidence and 2 hits per fish.
 
 ---
 
-## 13c. Deploy it (free) on Hugging Face Spaces
+<div align="center">
 
-The repo is ready for a **Docker Space**: the YAML block at the top of this README
-tells Hugging Face how to run it, and the `Dockerfile` builds the app.
+**Fish Doctor is a helper, not a vet.** Use its warnings as a reason to look closer.
 
-1. Create a free account at [huggingface.co](https://huggingface.co/join).
-2. Click **New Space**, give it a name (for example `fish-doctor`), choose **Docker** → **Blank**, hardware **CPU basic (free)**.
-3. Push this folder to the Space:
-
-   ```bash
-   cd C:\Users\Preeti\Desktop\fish_doctor
-   git init
-   git lfs install
-   git lfs track "*.pt"
-   git add .
-   git commit -m "Fish Doctor first release"
-   git remote add origin https://huggingface.co/spaces/<your-username>/fish-doctor
-   git push origin main
-   ```
-
-   Git asks for a password: use a Hugging Face **access token** with write access
-   (Settings → Access Tokens), not your account password.
-4. Wait for the build (about 10 minutes). The public link is
-   `https://huggingface.co/spaces/<your-username>/fish-doctor`.
-
-Other hosts (Render, Railway, Google Cloud Run, AWS App Runner) can run the same `Dockerfile`.
-Test the image locally first:
-
-```bash
-docker build -t fish-doctor .
-docker run -p 127.0.0.1:8501:8501 fish-doctor
-```
-
-Then open [http://localhost:8501](http://localhost:8501).
-
-**Licence note:** YOLO-World and Ultralytics are AGPL-3.0. A public app that uses
-them must also publish its source code, which a public Space already does.
-
----
-
-## 14. How to run it
-
-```bash
-cd C:\Users\Preeti\Desktop\fish_doctor
-pip install -r requirements.txt
-
-# Video file (fast test on the first 300 processed frames)
-python run.py --video samples\fish.mp4 --out output\result.mp4 --step 3 --max-frames 300
-
-# Whole video
-python run.py --video samples\fish.mp4 --out output\result.mp4 --step 3
-
-# Live camera (press q to quit)
-python run.py --camera 0
-
-# Web app (upload or live camera)
-streamlit run app.py
-```
-
-| Option | Meaning |
-|---|---|
-| `--detector world` | Free YOLO-World detector (default) |
-| `--detector onnx` | Light grayscale fish model (OpenCV only) |
-| `--detector motion` | No model, motion only |
-| `--step N` | Process every Nth frame |
-| `--max-frames N` | Stop after N processed frames |
-| `--disease-weights path.pt` | Trained disease model |
-| `--species-weights path.pt` | Trained species classifier |
-
-The first run downloads a CLIP text model (~340 MB) for YOLO-World.
-
----
-
-## 15. Project layout
-
-| Path | Purpose |
-|---|---|
-| `run.py` | Command line tool (video or camera) |
-| `app.py` | Streamlit web app for fish owners (video, photo, camera) |
-| `fish_doctor/advice.py` | Plain-language advice for each finding + disclaimer |
-| `Dockerfile`, `.dockerignore` | Container image for deployment |
-| `.streamlit/config.toml` | Upload limit, theme, privacy settings |
-| `fish_doctor/detector.py` | Motion, ONNX, YOLO-World and YOLO detectors + centroid tracker |
-| `fish_doctor/species.py` | Species classifier |
-| `fish_doctor/species_db.py` | 36-species knowledge base: what is normal, ideal water, common diseases |
-| `species_custom.json` | Add your own species without editing code |
-| `fish_doctor/health.py` | HSV colour checks |
-| `fish_doctor/disease.py` | Optional trained disease detector |
-| `fish_doctor/motion.py` | Kalman filter prediction + behaviour flags |
-| `fish_doctor/water.py` | Green / cloudy water check |
-| `fish_doctor/annotate.py` | Circles, labels, tick, arrow, info panel |
-| `fish_doctor/pipeline.py` | `FishDoctor` class that ties it all together |
-| `models/` | Model weights, see [models/README.md](models/README.md) |
-| `training/` | Colab notebook to train your own fish, disease and species models, see [training/README.md](training/README.md) |
-| `samples/` | Test videos, see [samples/README.md](samples/README.md) |
-| `docs/` | Flowcharts and images, see [docs/README.md](docs/README.md) |
-
----
-
-## 16. What is next
-
-1. **Train a disease model** on a labelled fish-disease dataset. This fixes the stripe false alarm.
-2. **Train or fine-tune a species model** on aquarium species (discus, angelfish, tetra, severum, ...).
-3. **Fine-tune the fish detector** on ~100 labelled frames from our own tank.
-4. **Smarter water check** that ignores plants.
-5. **Better re-identification** using deep appearance features instead of colour histograms.
-6. **Deploy:** Docker image + cloud host, with browser camera support (WebRTC).
-
-> Fish Doctor is a helper, not a vet. Use its warnings as a reason to look closer.
-#   f i s h _ d o c t o r  
- 
+</div>
