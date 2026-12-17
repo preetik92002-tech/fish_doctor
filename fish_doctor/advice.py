@@ -298,6 +298,9 @@ MODEL_GUIDE = {
     "White tail disease": "fin_rot",
     "Ich": "ich", "Fin rot": "fin_rot", "Fungus": "fungus", "Columnaris": "columnaris",
     "Popeye": "popeye", "Ulcer": "ulcer", "Hole in the head": "hole_in_head", "Dropsy": "dropsy",
+    # merged crop classifier (training notebook, Part E)
+    "Red disease": "ulcer", "Gill disease": "fast_gills", "Parasites": "parasites",
+    "White tail": "fin_rot", "Velvet": "velvet", "Cloudy eye": "cloudy_eye",
 }
 
 # Colour-check issue text (health.CHECKS) -> symptom guide key.

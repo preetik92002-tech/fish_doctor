@@ -20,7 +20,9 @@ from fish_doctor.species import SpeciesClassifier
 DEFAULT_ONNX = os.path.join(os.path.dirname(__file__), "models", "fish_yolo11n.onnx")
 # Fish detector trained with training/fish_doctor_training.ipynb, used automatically when present.
 TRAINED_PT = os.path.join(os.path.dirname(__file__), "models", "fish_detector.pt")
-TRAINED_DISEASE = os.path.join(os.path.dirname(__file__), "models", "fish_disease.pt")
+# The merged crop classifier (notebook Part E) wins over the older box detector when present.
+_CLS = os.path.join(os.path.dirname(__file__), "models", "fish_disease_cls.pt")
+TRAINED_DISEASE = _CLS if os.path.exists(_CLS) else os.path.join(os.path.dirname(__file__), "models", "fish_disease.pt")
 
 
 def build(args) -> FishDoctor:

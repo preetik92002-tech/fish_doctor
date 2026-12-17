@@ -87,7 +87,10 @@ def load_models():
         det.warmup()
     # The trained disease model is used automatically when present. The species model is
     # only used when set on purpose (our first one scored 50%, no better than guessing).
-    disease_w = os.getenv("FISH_DISEASE_MODEL") or os.path.join(HERE, "models", "fish_disease.pt")
+    # The merged crop classifier (notebook Part E) wins over the older box detector when present.
+    cls_w = os.path.join(HERE, "models", "fish_disease_cls.pt")
+    disease_w = os.getenv("FISH_DISEASE_MODEL") or (
+        cls_w if os.path.exists(cls_w) else os.path.join(HERE, "models", "fish_disease.pt"))
     disease = DiseaseModel(disease_w if os.path.exists(disease_w) else None)
     species = SpeciesClassifier(os.getenv("FISH_SPECIES_MODEL") or None)
     return det, species, disease
