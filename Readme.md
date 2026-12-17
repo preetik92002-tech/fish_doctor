@@ -673,6 +673,50 @@ Speed stayed the same (~4.5 frames/s).
 
 ---
 
+## 13b-6. Chapter 15: One disease model from many datasets
+
+The first disease model learned from one farm dataset (2,444 images) and missed
+about half the sick fish. Most open datasets are small and use different labels
+and formats, so none of them is enough alone.
+
+**Concept: train a crop classifier, not a detector.** Fish Doctor already cuts
+out every fish. The disease model only has to answer *"which disease is this
+crop?"*. A classifier can learn from both kinds of dataset:
+
+| Dataset kind | How it becomes training data |
+|---|---|
+| Boxes (YOLO format) | Each box is cut out at 2× size (spot + body around it) |
+| Whole-photo labels | The folder name is the label |
+
+**Concept: label harmonisation.** Every dataset names diseases its own way
+(`BRD`, `Bacterial_Red_Disease`, `Red disease`). A keyword map turns them all
+into one shared list: Healthy, Ich, Fin rot, Fungus, Columnaris, Popeye, Cloudy
+eye, Dropsy, Velvet, Hole in the head, Ulcer, Red disease, Gill disease,
+Parasites, White tail. Exact duplicate images across datasets are removed, big
+classes are capped at 1,500, and classes with fewer than 40 images are skipped.
+
+```mermaid
+flowchart LR
+    A[Freshwater 7-class<br/>boxes] --> C[Crop boxes 2x]
+    B[STAFDD<br/>boxes, CC BY 4.0] --> C
+    D[MatsyaDx-BD<br/>photos, CC BY 4.0] --> P[Label from folder]
+    E[SalmonScan<br/>photos] --> P
+    F[Roboflow aquarium sets<br/>Ich, fin rot...] --> C
+    C --> M[Keyword map -> shared names]
+    P --> M
+    M --> X[Remove duplicates, balance]
+    X --> T[YOLOv8s-cls, 224 px]
+    T --> O[fish_disease_cls.pt]
+```
+
+Notebook: `training/fish_doctor_training.ipynb`, **Part E** (cells E1–E6).
+`DiseaseModel` detects whether the weights are a detector or a classifier and
+returns the same format, so the pipeline did not change. `fish_disease_cls.pt`
+is used automatically when it is in `models/`; a classifier finding needs 60 %
+confidence and 2 hits per fish.
+
+---
+
 ## 13c. Deploy it (free) on Hugging Face Spaces
 
 The repo is ready for a **Docker Space**: the YAML block at the top of this README
