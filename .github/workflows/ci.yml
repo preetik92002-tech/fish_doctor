@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+    branches: [main, internship-polish]
+  pull_request:
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install light deps (no torch, the tests do not need it)
+        run: pip install ruff==0.17.7 pytest==9.2.0 numpy opencv-python-headless pyyaml
+      - name: Ruff
+        run: ruff check fish_doctor scripts tests
+      - name: Pytest
+        run: pytest -q
