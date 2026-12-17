@@ -1,0 +1,75 @@
+{
+  "models": {
+    "fish_detector": {
+      "imgsz": 640,
+      "batch": 1,
+      "ram_free_gb_at_start": 0.05,
+      "warmup_runs": 10,
+      "timed_runs": 100,
+      "date_utc": "2026-12-17T13:45:21+00:00",
+      "size_mb": {
+        "pytorch_pt": 6.48,
+        "onnx_fp32": 12.77
+      },
+      "latency_cpu": {
+        "pytorch": {
+          "p50_ms": 408.33,
+          "p95_ms": 1913.42,
+          "mean_ms": 624.06,
+          "runs": 100
+        },
+        "onnxruntime": {
+          "p50_ms": 187.09,
+          "p95_ms": 358.58,
+          "mean_ms": 215.56,
+          "runs": 100
+        }
+      },
+      "accuracy_onnx_vs_pytorch": "NOT MEASURED (needs data.yaml)",
+      "int8": "NOT MEASURED (deferred)",
+      "note": "forward pass only, random input, no pre/post-processing"
+    },
+    "fish_disease": {
+      "imgsz": 800,
+      "batch": 1,
+      "ram_free_gb_at_start": 0.75,
+      "warmup_runs": 10,
+      "timed_runs": 100,
+      "date_utc": "2026-12-17T13:47:52+00:00",
+      "size_mb": {
+        "pytorch_pt": 6.54,
+        "onnx_fp32": 12.87
+      },
+      "latency_cpu": {
+        "pytorch": {
+          "p50_ms": 271.46,
+          "p95_ms": 570.34,
+          "mean_ms": 315.09,
+          "runs": 100
+        },
+        "onnxruntime": {
+          "p50_ms": 164.61,
+          "p95_ms": 305.07,
+          "mean_ms": 179.7,
+          "runs": 100
+        }
+      },
+      "accuracy_onnx_vs_pytorch": "NOT MEASURED (needs data.yaml)",
+      "int8": "NOT MEASURED (deferred)",
+      "note": "forward pass only, random input, no pre/post-processing"
+    }
+  },
+  "hardware": {
+    "cpu": "AMD Ryzen 5 5500U with Radeon Graphics",
+    "logical_cores": 12,
+    "ram_total_gb": 6.28,
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.6",
+    "torch": "2.11.0+cpu",
+    "torch_threads": 6,
+    "onnxruntime": "1.31.0",
+    "ort_providers": [
+      "CPUExecutionProvider"
+    ]
+  }
+}
